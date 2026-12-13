@@ -562,7 +562,7 @@ func (s *Service) UpdateModelService(ctx context.Context, id int64, in ModelServ
 		return ModelService{}, err // a new key's entry stays listed in the trash
 	}
 	if in.managedBy == "" {
-		s.extDirty.Store(true) // committed: a rename may have freed a name an external entry wants
+		s.externalDirty() // committed: a rename may have freed a name an external entry wants
 	}
 	if in.OAuthFlowID != "" {
 		s.takeGrant(in.OAuthFlowID)
@@ -601,7 +601,7 @@ func (s *Service) checkNameFree(ctx context.Context, name string, id int64) erro
 
 func (s *Service) RemoveModelService(ctx context.Context, id int64) error {
 	err := s.removeModelService(ctx, id, "")
-	s.extDirty.Store(true)
+	s.externalDirty()
 	return err
 }
 

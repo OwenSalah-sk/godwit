@@ -71,7 +71,7 @@ func (s *Service) runLabeler(ctx context.Context) {
 			failures = 0
 		case err == nil || errors.Is(err, errNoLabelModel):
 			failures = 0
-			ok = s.hookWait(ctx, hookPoll, s.labelWake)
+			ok = s.pollWait(ctx, s.labelWake, &s.labelQuiet)
 		default:
 			failures++
 			ok = s.hookWait(ctx, hookBackoff(failures), nil)
@@ -85,6 +85,7 @@ func (s *Service) runLabeler(ctx context.Context) {
 // classifyBatch classifies up to labelBatch waiting messages, rescan targets
 // first, and returns how many it finished.
 func (s *Service) classifyBatch(ctx context.Context) (int, error) {
+	at := s.db.Writes()
 	st, err := s.loadSettings(ctx)
 	if err != nil {
 		return 0, err
@@ -102,6 +103,9 @@ func (s *Service) classifyBatch(ctx context.Context) (int, error) {
 		ORDER BY m.labeled_at IS NULL, m.date DESC, m.id DESC LIMIT ?`, b2i(newMail), labelBatch)
 	if err != nil {
 		return 0, err
+	}
+	if len(rows.Values) == 0 {
+		s.labelQuiet.none(at)
 	}
 	var judge ai.Judge
 	done := 0

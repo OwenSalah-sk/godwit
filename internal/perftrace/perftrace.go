@@ -91,13 +91,18 @@ func openSQL() {
 		return
 	}
 	sqlW = bufio.NewWriterSize(f, 1<<20)
-	go func() {
-		for range time.Tick(100 * time.Millisecond) {
-			sqlMu.Lock()
-			sqlW.Flush()
-			sqlMu.Unlock()
-		}
-	}()
+}
+
+// sqlFlushing is whether a flush of the SQL trace is due (under sqlMu): a
+// statement written schedules one 100 ms later, so an idle backend
+// measured wakes for nothing of the trace's.
+var sqlFlushing bool
+
+func flushSQL() {
+	sqlMu.Lock()
+	sqlW.Flush()
+	sqlFlushing = false
+	sqlMu.Unlock()
 }
 
 // SQL records a database call that began at start and has just ended.
@@ -119,5 +124,9 @@ func SQL(ctx context.Context, kind, stmt string, start time.Time) {
 	stmt = strings.Join(strings.Fields(stmt), " ")
 	sqlMu.Lock()
 	fmt.Fprintf(sqlW, "%d\t%d\t%s\t%s\t%s\n", start.UnixNano(), end.UnixNano(), kind, tag, stmt)
+	if !sqlFlushing {
+		sqlFlushing = true
+		time.AfterFunc(100*time.Millisecond, flushSQL)
+	}
 	sqlMu.Unlock()
 }

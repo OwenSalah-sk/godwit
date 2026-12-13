@@ -387,7 +387,7 @@ func (s *Service) UpdateMCPServer(ctx context.Context, id int64, in MCPServerInp
 		return MCPServer{}, err
 	}
 	if in.managedBy == "" {
-		s.extDirty.Store(true) // committed: a rename may have freed a name an external entry wants
+		s.externalDirty() // committed: a rename may have freed a name an external entry wants
 	}
 	return s.mcpServer(ctx, id)
 }
@@ -396,7 +396,7 @@ func (s *Service) UpdateMCPServer(ctx context.Context, id int64, in MCPServerInp
 // its pending approvals become stale.
 func (s *Service) RemoveMCPServer(ctx context.Context, id int64) error {
 	err := s.removeMCPServer(ctx, id, "")
-	s.extDirty.Store(true)
+	s.externalDirty()
 	return err
 }
 

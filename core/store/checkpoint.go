@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -54,6 +55,10 @@ import (
 //   - After idleAfter with no statement, and at Close, TRUNCATE empties the
 //     file. At idle it takes every connection only if each is free, so it
 //     never makes a reader wait.
+//   - The coordinator ticks while commits come. A tick that finds none puts
+//     it to sleep, and a commit wakes it (its checkpoint then comes a tick
+//     later, as while it ticked), so an idle store has no timer of its own
+//     running once the TRUNCATE is done.
 
 const (
 	checkpointEvery  = time.Second
@@ -82,7 +87,8 @@ type checkpointer struct {
 	softRestartAt int64
 	restartAt     int64
 	pageSize      int64
-	softAfter     time.Time // no soft RESTART before (after one failed)
+	softAfter     time.Time    // no soft RESTART before (after one failed)
+	turns         atomic.Int64 // turns of its loop, for tests
 
 	stop chan struct{}
 	done chan struct{}
@@ -117,29 +123,65 @@ func (l *lanes) stopCheckpointer() {
 	<-ck.done
 }
 
+// checkpointLoop ticks every ck.every while W commits. A tick that finds
+// no commit puts it to sleep: a commit wakes it (onW), and its checkpoint
+// comes a tick later, as while it ticked; until the idle TRUNCATE is done
+// it also wakes for that, at the last statement's time plus ck.idle.
 func (l *lanes) checkpointLoop(ck *checkpointer) {
 	defer close(ck.done)
-	t := time.NewTicker(ck.every)
-	defer t.Stop()
+	tick := time.NewTicker(ck.every)
+	defer tick.Stop()
+	nap := time.NewTimer(ck.idle) // asleep: the idle TRUNCATE's time
+	nap.Stop()
+	defer nap.Stop()
+	var wake <-chan struct{} // l.wake while asleep, nil while ticking
 	var seen uint64
 	truncated := false
 	for {
 		select {
 		case <-ck.stop:
 			return
-		case <-t.C:
+		case <-tick.C:
+		case <-nap.C:
+		case <-wake:
+			wake = nil
+			nap.Stop()
+			tick.Reset(ck.every)
+			continue
+		}
+		ck.turns.Add(1)
+		// A commit counted below needs no wake; one after it sends another.
+		select {
+		case <-l.wake:
+		default:
 		}
 		if n := l.commits.Load(); n != seen {
 			seen = n
 			truncated = false
+			if wake != nil { // the nap's turn: tick again
+				wake = nil
+				nap.Stop()
+				tick.Reset(ck.every)
+			}
 			l.checkpointAfterCommits(ck)
 			continue
 		}
 		if !truncated && time.Since(time.Unix(0, l.active.Load())) >= ck.idle {
 			// Once per idle spell, done or not: the next commit allows
 			// another. A connection still held (one statement can outlast
-			// the idle time) means a try at the next tick.
+			// the idle time) means a try a tick later.
 			truncated, _ = l.truncateIdle()
+		}
+		if wake == nil {
+			tick.Stop()
+			wake = l.wake
+		}
+		if !truncated {
+			wait := ck.idle - time.Since(time.Unix(0, l.active.Load()))
+			if wait <= 0 {
+				wait = ck.every
+			}
+			nap.Reset(wait)
 		}
 	}
 }

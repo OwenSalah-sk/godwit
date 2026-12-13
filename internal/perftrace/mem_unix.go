@@ -35,6 +35,8 @@ var memMetrics = []string{
 	"/memory/classes/heap/stacks:bytes",
 	"/memory/classes/total:bytes",
 	"/gc/cycles/total:gc-cycles",
+	"/gc/heap/allocs:bytes",
+	"/gc/heap/allocs:objects",
 	"/sched/goroutines:goroutines",
 }
 

@@ -228,6 +228,9 @@ func (s *Service) SetUIForeground(ctx context.Context, on bool) error {
 	if _, ok := s.uiSessions[sess]; sess == nil || !ok {
 		return nil
 	}
+	if on {
+		s.wakeExternal() // checked less often with no window in front; its check waits for uiMu
+	}
 	sess.foreground = on // not a cancel of the tray's quit: its prompt shows the window (CancelTrayQuit)
 	s.applyUIBackgroundSyncLocked(st, focusCatchUp)
 	return nil

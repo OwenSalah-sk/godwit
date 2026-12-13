@@ -217,6 +217,64 @@ func TestExternalDirCreated(t *testing.T) {
 	assert.True(t, st.IsDir())
 }
 
+// The folder is checked every externalSyncEvery while a window is in front
+// or a check finds a change; otherwise the wait doubles, up to
+// externalSyncIdle.
+func TestExternalWaitBacksOff(t *testing.T) {
+	setFor(t, &externalSyncEvery, 3*time.Second)
+	setFor(t, &externalSyncIdle, time.Minute)
+	var got []time.Duration
+	wait := externalSyncEvery
+	for range 7 {
+		wait = nextExternalWait(wait, false, false)
+		got = append(got, wait)
+	}
+	assert.Equal(t, []time.Duration{6 * time.Second, 12 * time.Second, 24 * time.Second, 48 * time.Second, time.Minute, time.Minute, time.Minute}, got)
+	assert.Equal(t, externalSyncEvery, nextExternalWait(time.Minute, true, false), "a change")
+	assert.Equal(t, externalSyncEvery, nextExternalWait(time.Minute, false, true), "a window in front")
+}
+
+// A window coming to the front, or the user changing a service, checks the
+// folder at once; a window going to the back does not. (externalSvc's
+// timer waits an hour: only a wake checks it.)
+func TestExternalCheckedAsAWindowComesToTheFront(t *testing.T) {
+	s, dir := externalSvc(t)
+	ctx := t.Context()
+	ui := WithUISession(ctx, s)
+	services := func() int {
+		list, err := s.ListModelServices(ctx)
+		require.NoError(t, err)
+		return len(list)
+	}
+	require.NoError(t, s.SetUIForeground(ui, false))
+	writeExternal(t, dir, externalModels, magpieEntry("k", "m", "m"))
+	require.NoError(t, s.SetUIForeground(ui, false))
+	assert.Never(t, func() bool { return services() > 0 }, 200*time.Millisecond, 10*time.Millisecond, "checked as the window went to the back")
+	require.NoError(t, s.SetUIForeground(ui, true))
+	require.Eventually(t, func() bool { return services() == 1 }, 5*time.Second, 5*time.Millisecond, "not checked as the window came to the front")
+
+	writeExternal(t, dir, externalModels, map[string]any{})
+	require.NoError(t, s.RemoveModelService(ctx, 12345))
+	require.Eventually(t, func() bool { return services() == 0 }, 5*time.Second, 5*time.Millisecond, "not checked as a service was removed")
+}
+
+// The gateway's name is read from its row once: syncExternal, the row's
+// only writer, keeps extBy as it writes it, so a check reads no row.
+func TestExternalByReadOnce(t *testing.T) {
+	s, dir := externalSvc(t)
+	ctx := t.Context()
+	s.extMu.Lock()
+	read := s.extByRead
+	s.extMu.Unlock()
+	assert.True(t, read, "read by the startup check")
+	writeExternal(t, dir, externalModels, magpieEntry("k", "m", "m"))
+	s.syncExternal(ctx)
+	assert.Equal(t, "magpie", s.managedBy(true))
+	l, err := s.readList(ctx, externalByKey)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"magpie"}, l, "written as it changed")
+}
+
 func TestExternalSurvivesRestart(t *testing.T) {
 	keyring.MockInit()
 	data, dir := t.TempDir(), t.TempDir()

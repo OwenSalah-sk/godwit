@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -183,13 +184,18 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 		failures++
 		return s.hookWait(ctx, hookBackoff(failures), nil)
 	}
+	var quiet quietSince
 	for {
+		at := s.db.Writes()
 		evs, err := s.hookEvents(ctx, c)
 		if err != nil {
 			if ctx.Err() != nil || !fail() {
 				return
 			}
 			continue
+		}
+		if len(evs) == 0 {
+			quiet.none(at)
 		}
 		if len(evs) > 0 && before != nil {
 			if err := before(ctx); err != nil {
@@ -222,7 +228,7 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 		if len(evs) == hookBatch {
 			continue
 		}
-		if !s.hookWait(ctx, hookPoll, wake) {
+		if !s.pollWait(ctx, wake, &quiet) {
 			return
 		}
 	}
@@ -231,8 +237,14 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 // hookWait waits d on the hook clock, or less if wake (may be nil) fires;
 // false if ctx ended first.
 func (s *Service) hookWait(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
+	ok, _ := s.hookWaitWoke(ctx, d, wake)
+	return ok
+}
+
+// hookWaitWoke is hookWait, and whether wake ended it.
+func (s *Service) hookWaitWoke(ctx context.Context, d time.Duration, wake <-chan struct{}) (ok, woke bool) {
 	if ctx.Err() != nil {
-		return false
+		return false, false
 	}
 	clock := s.hookClock
 	if clock == nil {
@@ -242,13 +254,41 @@ func (s *Service) hookWait(ctx context.Context, d time.Duration, wake <-chan str
 	stop := clock.AfterFunc(d, func() { close(done) })
 	select {
 	case <-done:
-		return true
+		return true, false
 	case <-wake:
 		stop()
-		return true
+		return true, true
 	case <-ctx.Done():
 		stop()
-		return false
+		return false, false
+	}
+}
+
+// quietSince is, for a loop that looks for work in the database each
+// hookPoll, the store's write count when its last look found none (plus
+// one; 0 for none). Until the store writes again (store.DB.Writes), a look
+// reads the same rows and finds none again, for one process owns the
+// database. Only for a look whose work all comes from rows, not the clock.
+type quietSince struct{ n atomic.Uint64 }
+
+// none notes that a look begun at write count at found no work.
+func (q *quietSince) none(at uint64) { q.n.Store(at + 1) }
+
+// still reports whether db has not written since the look none noted.
+func (q *quietSince) still(db *store.DB) bool {
+	n := q.n.Load()
+	return n != 0 && n-1 == db.Writes()
+}
+
+// pollWait is hookWait(hookPoll, wake), waiting on through each poll that
+// finds nothing written since q's look found no work: that look would
+// find none again. A wake ends it at once, as before.
+func (s *Service) pollWait(ctx context.Context, wake <-chan struct{}, q *quietSince) bool {
+	for {
+		ok, woke := s.hookWaitWoke(ctx, hookPoll, wake)
+		if !ok || woke || !q.still(s.db) {
+			return ok
+		}
 	}
 }
 
@@ -291,12 +331,15 @@ func (s *Service) advanceCursor(ctx context.Context, c eventCursor, seq int64) e
 func (s *Service) cleanEvents(ctx context.Context) error {
 	s.hooksMu.Lock()
 	defer s.hooksMu.Unlock()
-	_, err := s.db.Execute(ctx, `DELETE FROM events_log WHERE created_at < ?
-		AND seq < COALESCE((SELECT MIN(seq) FROM (SELECT seq FROM plugin_cursors UNION ALL SELECT seq FROM event_cursors)),
-			9223372036854775807)`,
-		time.Now().Add(-eventsKeepFor).Unix())
+	_, err := s.db.Execute(ctx, "DELETE FROM events_log WHERE "+eventsStale, time.Now().Add(-eventsKeepFor).Unix())
 	return err
 }
+
+// eventsStale is the events cleanEvents deletes, given the time before
+// which events are old: old ones every cursor has passed.
+const eventsStale = `created_at < ?
+	AND seq < COALESCE((SELECT MIN(seq) FROM (SELECT seq FROM plugin_cursors UNION ALL SELECT seq FROM event_cursors)),
+		9223372036854775807)`
 
 // testHookClock, if set, is the hook clock of Services created afterwards (tests).
 var testHookClock plugins.Clock
@@ -322,12 +365,50 @@ func (s *Service) startJanitor() {
 	}
 	go func() {
 		defer end()
+		var j janitor
 		for s.hookWait(ctx, hookPoll, nil) {
-			// best effort; the next tick tries again
-			s.cleanEvents(ctx)
-			s.cleanAICache(ctx)
+			s.janitorPass(ctx, &j)
 		}
 	}()
+}
+
+// janitor is when each table the janitor cleans may next hold a row to
+// delete: its oldest row's time plus how long rows are kept, as every row
+// is written with the time it is written at. Zero: look now.
+type janitor struct{ events, aiCache time.Time }
+
+// janitorPass deletes what is past its time from each table whose time
+// has come, writing only when there is something to delete: a pass with
+// nothing due makes no query, and one with nothing to delete only reads.
+func (s *Service) janitorPass(ctx context.Context, j *janitor) {
+	now := time.Now()
+	j.events = s.cleanDue(ctx, now, j.events, eventsKeepFor,
+		"SELECT MIN(created_at), EXISTS (SELECT 1 FROM events_log WHERE "+eventsStale+") FROM events_log", s.cleanEvents)
+	j.aiCache = s.cleanDue(ctx, now, j.aiCache, aiCacheKeepFor,
+		"SELECT MIN(created_at), COALESCE(MIN(created_at) < ?, 0) FROM ai_cache", s.cleanAICache)
+}
+
+// cleanDue runs clean once due has come and look, given the time before
+// which rows are old, finds one to delete; it returns when to look next.
+// It is best effort: a failure looks again at the next pass. An old row
+// that clean may not delete yet (an event a cursor has not passed) is
+// looked for at each pass, as it was cleaned at each before.
+func (s *Service) cleanDue(ctx context.Context, now, due time.Time, keepFor time.Duration, look string, clean func(context.Context) error) time.Time {
+	if now.Before(due) {
+		return due
+	}
+	rows, err := s.db.Query(ctx, look, now.Add(-keepFor).Unix())
+	if err != nil || len(rows.Values) == 0 {
+		return time.Time{}
+	}
+	if store.Int(rows.Values[0][1]) != 0 {
+		clean(ctx)
+		return time.Time{} // what came due meanwhile: at the next pass
+	}
+	if rows.Values[0][0] == nil {
+		return now.Add(keepFor)
+	}
+	return time.Unix(store.Int(rows.Values[0][0]), 0).Add(keepFor)
 }
 
 // message.beforeSend: Send reads the draft and the checking plugins under

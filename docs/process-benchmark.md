@@ -64,6 +64,19 @@ CGO_ENABLED=0 go run ./scripts/procbench --sample-only --data-dir /tmp/my-test-d
 
 ---
 
+## Backend at idle (`scripts/idlebench`)
+
+`procbench` measures the packaged app with its window; `idlebench` measures the backend alone while it waits, on macOS and Linux, with no packaged build and no fixture. It starts the `godwit` binary given as `-godwit` with `--headless` on a fresh data directory, serves three IMAP accounts (one with 1,500 messages) from loopback servers that stay up so IDLE runs, adds them over the Local API as the interface does, waits for their first sync, then samples for `-idle`: RSS, CPU, context switches and idle wakeups (`top` on macOS, `/proc` on Linux), the Go heap and goroutines, SQL statements per minute, and the events the interface would receive. Then it delivers `-arrivals` messages one at a time and reports each one's CPU, allocations and SQL statements.
+
+```bash
+go build -o /tmp/godwit ./cmd/godwit
+go run ./scripts/idlebench -godwit /tmp/godwit -idle 5m -out idle.json
+```
+
+Nothing leaves the machine: the accounts are on 127.0.0.1, credentials go to a file keyring in the work directory, and `HOME` points there too. The SQL and memory figures come from `GODWIT_SQL_TRACE` and `GODWIT_STARTUP_TRACE` (`internal/perftrace`); to compare a change, build the binary before and after and run each on the same machine, one at a time: the CPU and context-switch counts move with whatever else runs, the SQL counts do not.
+
+---
+
 ## Standalone OS Measurement Commands
 
 When inspecting processes manually without `procbench`, always pass an explicit `--data-dir` so production data is untouched.

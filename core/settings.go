@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/godwit-email/godwit/core/ai"
@@ -416,11 +417,11 @@ func (s *Service) loadSettings(ctx context.Context) (Settings, error) {
 // storedSettings is the settings as saved, the user's own default model in them.
 func (s *Service) storedSettings(ctx context.Context) (Settings, error) {
 	st := defaultSettings()
-	rows, err := s.db.Query(ctx, "SELECT value FROM settings WHERE key = 'app'")
-	if err != nil || len(rows.Values) == 0 {
+	value, found, err := s.settingsRow(ctx)
+	if err != nil || !found {
 		return st, err
 	}
-	raw := []byte(rows.Values[0][0].(string))
+	raw := []byte(value)
 	var stored struct {
 		FontSize, SettingsVersion int
 		LightBackground           *bool // version 4's switch; off kept every folder syncing
@@ -464,6 +465,48 @@ func (s *Service) storedSettings(ctx context.Context) (Settings, error) {
 	st.ThreadCollapseThreshold = max(MinThreadCollapse, min(MaxThreadCollapse, st.ThreadCollapseThreshold))
 	st.SettingsVersion = settingsVersion
 	return st, nil
+}
+
+// settingsReads keeps the rows loadSettings reads, the settings row and the
+// gateway's default model, each with the count of the store's writes it was
+// read at (store.DB.Writes): while the count stays, the row is as read, for
+// one process owns the database (ownerlock). The loops that wake to look
+// for work read the settings each time, and the store mostly sits still
+// between them.
+type settingsReads struct {
+	mu      sync.Mutex
+	row, gw bool   // read, at rowAt and gwAt
+	rowAt   uint64 // the count of writes the row was read at
+	gwAt    uint64
+	value   string // the settings row's value; found: there is a row
+	found   bool
+	ref, by string // gatewayDefault's
+}
+
+// settingsRow is the settings row's value, found false for none.
+func (s *Service) settingsRow(ctx context.Context) (value string, found bool, err error) {
+	c := &s.settingsAt
+	at := s.db.Writes()
+	c.mu.Lock()
+	if c.row && c.rowAt == at {
+		value, found = c.value, c.found
+		c.mu.Unlock()
+		return value, found, nil
+	}
+	c.mu.Unlock()
+	rows, err := s.db.Query(ctx, "SELECT value FROM settings WHERE key = 'app'")
+	if err != nil {
+		return "", false, err
+	}
+	if found = len(rows.Values) > 0; found {
+		value = store.Str(rows.Values[0][0])
+	}
+	c.mu.Lock()
+	if !c.row || at >= c.rowAt { // a read at an older count keeps a newer one
+		c.row, c.rowAt, c.value, c.found = true, at, value, found
+	}
+	c.mu.Unlock()
+	return value, found, nil
 }
 
 // SetSettings validates and stores st, then announces settings.changed.

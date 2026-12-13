@@ -77,6 +77,16 @@ func (s *Service) SenderAvatar(ctx context.Context, messageID int64, allowRemote
 			return av, nil
 		}
 	}
+	// The policy is asked before and during each fetch, a dozen times an
+	// avatar, and read from the database again only after the store wrote
+	// (store.DB.Writes): every change to it (a setting, a trusted sender, a
+	// move to Junk) is a write. A favicon's fetch may ask from its own
+	// goroutine.
+	var policy struct {
+		sync.Mutex
+		known, ok bool
+		at        uint64
+	}
 	allowed := func() (bool, error) {
 		if err := ctx.Err(); err != nil {
 			return false, err
@@ -84,7 +94,18 @@ func (s *Service) SenderAvatar(ctx context.Context, messageID int64, allowRemote
 		if allowRemote {
 			return true, nil
 		}
-		return s.ImagesAllowed(ctx, messageID)
+		at := s.db.Writes()
+		policy.Lock()
+		defer policy.Unlock()
+		if policy.known && policy.at == at {
+			return policy.ok, nil
+		}
+		ok, err := s.ImagesAllowed(ctx, messageID)
+		if err != nil {
+			return false, err
+		}
+		policy.known, policy.ok, policy.at = true, ok, at
+		return ok, nil
 	}
 	result := func(img imagecache.Image, source string) (Avatar, error) {
 		if ok, err := allowed(); !ok || err != nil {

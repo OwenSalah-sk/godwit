@@ -155,6 +155,7 @@ type Service struct {
 	cacheMu sync.Mutex              // a cached file and its row change together: evict holds no account lock
 
 	settingsMu sync.Mutex                  // settings read then written (SetSettings, the trusted senders)
+	settingsAt settingsReads               // what loadSettings read, while the store has not written since
 	proxy      atomic.Pointer[proxyConfig] // the saved proxy (loadProxy, SetSettings), read by Proxy
 	editMu     sync.Mutex                  // local changes (SetFlags, Move, Delete, drafts, Send) read then write
 	ruleRunMu  sync.Mutex                  // one rule run at a time (runRule): the consumer, a retry, a run over existing mail
@@ -174,6 +175,8 @@ type Service struct {
 	extSeen     map[string]string // each external file's stamp at its last sync
 	extBy       atomic.Pointer[string]
 	extDirty    atomic.Bool                         // the user changed a service or server: a name an entry was skipped for may be free now
+	extWake     chan struct{}                       // check the external folder now (wakeExternal)
+	extByRead   bool                                // extBy holds what the external.by row says; under extMu
 	extModels   atomic.Pointer[map[string]OwnModel] // managed services' models by base URL + "\n" + ID, for historyBudget
 	modelMu     sync.RWMutex                        // writers: a model service's row and key change together; readers see both or neither (ponytail: global, per-id if contended)
 	modelHTTP   *http.Client                        // model-service HTTP through the user's proxy (New); tests swap it
@@ -241,6 +244,7 @@ type Service struct {
 	sigMu             sync.Mutex                 // signature writes (read, images stored, HTML saved, unused images cleaned), and a draft taking a signature; before editMu
 	identityMu        sync.Mutex                 // identity writes: the uniqueness check and the write
 	labelWake         chan struct{}              // wakes the label classifier
+	labelQuiet        quietSince                 // its last look found no work (pollWait)
 	summaryWake       chan struct{}              // wakes 收到就总结's summarizer
 	securityMu        sync.Mutex                 // scan admission and progress scope
 	securityRunning   bool
@@ -249,6 +253,7 @@ type Service struct {
 	securityThrough   int64
 	securityTotal     int
 	securityWake      chan struct{} // wakes the security scanner
+	securityQuiet     quietSince    // its last look found no work (pollWait)
 	reclaimWake       chan struct{} // wakes the free-space reclaimer (reclaimSoon)
 	labelJudge        func(context.Context) (ai.Judge, error)
 	summaryBare       bool // summarize without replyByFormat: the reply-date eval's baseline
@@ -333,6 +338,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	s := &Service{db: db, bus: events.New(), dataDir: opts.DataDir, opts: opts, installID: install, streamsEnd: make(chan struct{}),
 		clock: testClock, hookClock: testHookClock, pluginClock: testPluginClock, labelWake: make(chan struct{}, 1), summaryWake: make(chan struct{}, 1), securityWake: make(chan struct{}, 1), reclaimWake: make(chan struct{}, 1), abWake: make(chan struct{}, 1)}
 	perftrace.Mark("core.install_id")
+	s.extWake = make(chan struct{}, 1)
 	s.journal = newServiceJournal()
 	s.bus.Tap(s.journal.record)
 	s.ledger = &runLedger{db: db, host: s}

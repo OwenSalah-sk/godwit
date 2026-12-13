@@ -654,6 +654,34 @@ func TestTruncateAtIdleAndClose(t *testing.T) {
 	require.NoError(t, db.Close(), "a second Close is harmless")
 }
 
+// Idle, the coordinator sleeps: once the WAL is truncated its loop turns no
+// more until a commit, which it checkpoints as before, truncating again
+// after the next idle spell.
+func TestCheckpointerSleepsWhileIdle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "godwit.db")
+	db, err := Open(t.Context(), path)
+	require.NoError(t, err)
+	defer db.Close()
+	restartCheckpointer(db, 10*time.Millisecond, 100*time.Millisecond)
+	ck := db.lanes.ck
+	_, err = db.Execute(t.Context(), "CREATE TABLE t(x BLOB)")
+	require.NoError(t, err)
+	_, err = db.Execute(t.Context(), "INSERT INTO t(x) VALUES (randomblob(100000))")
+	require.NoError(t, err)
+	_, err = db.Query(lane(t.Context(), Interactive), "SELECT count(*) FROM t") // readers open
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return walSize(path) == 0 }, 3*time.Second, 10*time.Millisecond, "TRUNCATE at idle")
+
+	turns := ck.turns.Load()
+	time.Sleep(300 * time.Millisecond) // 30 ticks
+	assert.LessOrEqual(t, ck.turns.Load()-turns, int64(1), "turns while idle")
+
+	_, err = db.Execute(t.Context(), "INSERT INTO t(x) VALUES (randomblob(100000))")
+	require.NoError(t, err)
+	require.Positive(t, walSize(path))
+	require.Eventually(t, func() bool { return walSize(path) == 0 }, 3*time.Second, 10*time.Millisecond, "TRUNCATE at the next idle spell")
+}
+
 // The soft RESTART does not hold the writes beside a reader statement that
 // cannot end in time: it tries once while that statement is young, then
 // waits softRestartPause; once the statement is old it does not try.

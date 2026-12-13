@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/godwit-email/godwit/backend/conn"
 	"github.com/godwit-email/godwit/core/internal/testmail"
 	"github.com/godwit-email/godwit/internal/imagecache"
@@ -283,6 +284,44 @@ func TestAvatarPolicyCachedAndChangedDuringFetch(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, got.Data)
 	assert.Len(t, f.hits(), 1)
+}
+
+// While nothing is written through the store, one avatar reads the image
+// policy once: every change to it (a setting, a trusted sender, a move to
+// Junk) is a store write, and the checks before and during each fetch ask
+// the database again only after one. A change made behind the store's back
+// (a raw connection) is not seen meanwhile.
+func TestAvatarPolicyReadAgainOnlyAfterAWrite(t *testing.T) {
+	good := avatarPNG(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f := newAvatarFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(started); <-release })
+		w.Write(good)
+	})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	id := addMessage(t, f.s, "s", "bob@example.com", "", "", 1)
+	path, err := f.s.db.Path(t.Context())
+	require.NoError(t, err)
+	raw, err := sqlite.Open(t.Context(), path, sqlite.OpenOptions{})
+	require.NoError(t, err)
+	defer raw.Close()
+	done := make(chan Avatar, 1)
+	go func() { a, _ := f.s.SenderAvatar(bg, id, false); done <- a }()
+	waitSignal(t, started, "avatar request", time.Second)
+	_, err = raw.Execute(t.Context(), "UPDATE folders SET role = 'junk' WHERE id = 1")
+	require.NoError(t, err)
+	close(release)
+	assert.NotEmpty(t, (<-done).Data, "nothing written through the store: the policy as first read")
+	got, err := f.s.SenderAvatar(t.Context(), id, false)
+	require.NoError(t, err)
+	assert.Empty(t, got.Data, "the next avatar reads it afresh")
 }
 
 func TestAvatarCancellation(t *testing.T) {
