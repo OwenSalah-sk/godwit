@@ -1093,6 +1093,11 @@ type ruleSend struct {
 	ruleID int64
 	stmts  []sqlite.Statement
 	at     time.Time // SendLater's time; zero sends now
+	// from is the sender address the user confirmed the send as (an MCP
+	// send's confirmation, #1082); "" for any. enqueue refuses a draft whose
+	// From has changed since, as an identity removed or readdressed changes
+	// it without a new revision, with ErrStaleDraft.
+	from string
 }
 
 // runForward forwards the message, with its attachments, to the action's

@@ -1022,6 +1022,7 @@ func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []str
 	if afterDraftLoad != nil {
 		afterDraftLoad()
 	}
+	from := d.From // before an alias rewrites it: the address the user picked
 	if err := s.expandDraft(ctx, &d); err != nil {
 		return err
 	}
@@ -1062,6 +1063,9 @@ func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []str
 	}
 	if acc.ReceiveOnly {
 		return ErrReceiveOnly
+	}
+	if rs != nil && rs.from != "" && !strings.EqualFold(sendAddress(acc, from), rs.from) {
+		return ErrStaleDraft // confirmed as another sender (#1082)
 	}
 	// From is the account's or its identity's (GetDraft); the envelope sender
 	// stays the account's own address (sendItem).

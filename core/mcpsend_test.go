@@ -1,7 +1,10 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	netmail "net/mail"
+	"os"
 	"testing"
 	"time"
 
@@ -436,4 +439,79 @@ func TestMCPSendWarnedExpires(t *testing.T) {
 	assert.Equal(t, [][]any{{"stale"}}, e.rows(t, "SELECT decision FROM audit_log WHERE source = 'local_mcp'"))
 	assert.ErrorIs(t, e.s.ResolveMCPSendAcknowledged(bg, id, c.Digest, true), ErrInvalidState)
 	assert.Zero(t, e.outboxLen(t))
+}
+
+// A request is bound to the sender it showed: removing the draft's identity,
+// or changing its address, leaves the draft at its revision yet sends it as
+// another address, so the request goes stale, listed or not, and nothing is
+// queued (#1082). With the identity as it was, it sends as confirmed.
+func TestMCPSendSenderChanged(t *testing.T) {
+	withIdentity := func(t *testing.T) (*syncEnv, Identity, int64, Draft) {
+		e, d := mcpSendEnv(t, MCPSendConfirm, true)
+		ident, err := e.s.AddIdentity(bg, e.acc.ID, IdentityInput{Name: "Team", Email: "team@example.org"})
+		require.NoError(t, err)
+		d, err = e.s.SetDraftFrom(bg, d.ID, e.acc.ID, ident.ID, d.Revision)
+		require.NoError(t, err)
+		_, err = e.s.RequestMCPSend(bg, d.ID, d.Revision)
+		require.NoError(t, err)
+		ps := e.pendingSends(t)
+		require.Len(t, ps, 1)
+		require.Equal(t, "team@example.org", ps[0].From)
+		return e, ident, ps[0].ID, d
+	}
+	queuedFrom := func(t *testing.T, e *syncEnv) string {
+		rows := e.rows(t, "SELECT raw_path FROM outbox")
+		require.Len(t, rows, 1)
+		raw, err := os.ReadFile(rows[0][0].(string))
+		require.NoError(t, err)
+		m, err := netmail.ReadMessage(bytes.NewReader(raw))
+		require.NoError(t, err)
+		from, err := m.Header.AddressList("From")
+		require.NoError(t, err)
+		return from[0].Address
+	}
+	changes := map[string]func(t *testing.T, e *syncEnv, ident Identity){
+		"identity removed": func(t *testing.T, e *syncEnv, ident Identity) {
+			require.NoError(t, e.s.RemoveIdentity(bg, ident.ID))
+		},
+		"address changed": func(t *testing.T, e *syncEnv, ident Identity) {
+			addr := "sales@example.org"
+			_, err := e.s.UpdateIdentity(bg, ident.ID, IdentityPatch{Email: &addr})
+			require.NoError(t, err)
+		},
+	}
+	for name, change := range changes {
+		t.Run(name+", confirmed unlisted", func(t *testing.T) {
+			e, ident, id, _ := withIdentity(t)
+			change(t, e, ident)
+			assert.ErrorIs(t, e.s.ResolveMCPSend(bg, id, true), ErrStaleDraft)
+			assert.Zero(t, e.outboxLen(t))
+			assert.Empty(t, e.pendingSends(t))
+			assert.Equal(t, [][]any{{"stale"}}, e.rows(t, "SELECT decision FROM audit_log WHERE source = 'local_mcp'"))
+		})
+		t.Run(name+", listed", func(t *testing.T) {
+			e, ident, id, _ := withIdentity(t)
+			change(t, e, ident)
+			assert.Empty(t, e.pendingSends(t))
+			assert.ErrorIs(t, e.s.ResolveMCPSend(bg, id, true), ErrInvalidState)
+			assert.Zero(t, e.outboxLen(t))
+		})
+	}
+	t.Run("unchanged", func(t *testing.T) {
+		e, _, id, _ := withIdentity(t)
+		require.NoError(t, e.s.ResolveMCPSend(bg, id, true))
+		assert.Equal(t, "team@example.org", queuedFrom(t, e))
+	})
+	t.Run("asked again after the change", func(t *testing.T) {
+		e, ident, _, d := withIdentity(t)
+		require.NoError(t, e.s.RemoveIdentity(bg, ident.ID))
+		assert.Empty(t, e.pendingSends(t))
+		_, err := e.s.RequestMCPSend(bg, d.ID, d.Revision)
+		require.NoError(t, err)
+		ps := e.pendingSends(t)
+		require.Len(t, ps, 1)
+		assert.Equal(t, "alice@example.com", ps[0].From, "the account's own address, shown before it is sent")
+		require.NoError(t, e.s.ResolveMCPSend(bg, ps[0].ID, true))
+		assert.Equal(t, "alice@example.com", queuedFrom(t, e))
+	})
 }

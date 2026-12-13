@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	netmail "net/mail"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/godwit-email/godwit/core/events"
@@ -166,11 +167,7 @@ func (s *Service) RequestMCPSend(ctx context.Context, draftID, revision int64) (
 	}
 	s.sendReqID++
 	id := s.sendReqID
-	from := acc.Email // the address it is sent as: the account's or its identity's (ADR 0047)
-	if a, err := netmail.ParseAddress(d.From); err == nil {
-		from = a.Address
-	}
-	s.sendReqs[id] = &mcpSend{draftID: draftID, revision: revision, created: time.Now(), from: from, firstTime: first}
+	s.sendReqs[id] = &mcpSend{draftID: draftID, revision: revision, created: time.Now(), from: sendAddress(acc, d.From), firstTime: first}
 	s.sendReqMu.Unlock()
 	if !s.UIConnected() && (s.opts.NotifyMCPSend == nil || !s.opts.NotifyMCPSend(id)) {
 		s.sendReqMu.Lock()
@@ -184,8 +181,9 @@ func (s *Service) RequestMCPSend(ctx context.Context, draftID, revision int64) (
 }
 
 // PendingMCPSends are the send requests waiting for the user, oldest first.
-// One whose draft changed or went, or that waited mcpSendTTL, goes stale
-// instead.
+// One whose draft changed or went, whose sender changed (its identity
+// removed or readdressed, which leaves the revision as it was), or that
+// waited mcpSendTTL, goes stale instead.
 func (s *Service) PendingMCPSends(ctx context.Context) ([]MCPSend, error) {
 	ctx, end, err := s.begin(ctx, 0)
 	if err != nil {
@@ -217,6 +215,15 @@ func (s *Service) PendingMCPSends(ctx context.Context) ([]MCPSend, error) {
 		if err != nil && !errors.Is(err, errDraftNotFound) && !errors.Is(err, ErrStaleDraft) {
 			return nil, err
 		}
+		if err == nil && d.Revision == r.revision && !r.expired() {
+			acc, aerr := s.account(ctx, d.AccountID)
+			if aerr != nil {
+				return nil, aerr
+			}
+			if !strings.EqualFold(sendAddress(acc, d.From), r.from) {
+				err = ErrStaleDraft // its identity went or changed address: confirm the new sender afresh (#1082)
+			}
+		}
 		if r.expired() || err != nil || d.Revision != r.revision {
 			if err := s.endMCPSend(ctx, id, false, "stale"); err != nil && !errors.Is(err, ErrInvalidState) {
 				return nil, err
@@ -230,8 +237,9 @@ func (s *Service) PendingMCPSends(ctx context.Context) ([]MCPSend, error) {
 
 // ResolveMCPSend sends (accept) or drops the pending send request id, exactly
 // once: another decision of it is ErrInvalidState. Accepted, it sends the
-// revision the request is bound to, as SendRevision does; one changed since,
-// or a request that waited mcpSendTTL, is stale (ErrStaleDraft) and sends nothing.
+// revision the request is bound to, as SendRevision does, from the address
+// the request showed; one changed since, another sender, or a request that
+// waited mcpSendTTL, is stale (ErrStaleDraft) and sends nothing.
 // A plugin's warnings (SendWarningsError) keep it executing until the user
 // answers them (ResolveMCPSendAcknowledged) or it waited mcpSendTTL.
 func (s *Service) ResolveMCPSend(ctx context.Context, id int64, accept bool) error {
@@ -247,7 +255,7 @@ func (s *Service) ResolveMCPSend(ctx context.Context, id int64, accept bool) err
 	if r == nil {
 		return ErrInvalidState
 	}
-	return s.sendMCP(ctx, id, r, func() error { return s.send(ctx, r.draftID, r.revision, nil) })
+	return s.sendMCP(ctx, id, r, func() error { return s.send(ctx, r.draftID, r.revision, &ruleSend{from: r.from}) })
 }
 
 // ResolveMCPSendAcknowledged answers the warnings ResolveMCPSend returned for
@@ -271,7 +279,7 @@ func (s *Service) ResolveMCPSendAcknowledged(ctx context.Context, id int64, dige
 	if !send {
 		return s.endMCPSend(ctx, id, true, "rejected")
 	}
-	return s.sendMCP(ctx, id, r, func() error { return s.sendAcknowledged(ctx, r.draftID, r.revision, digest, nil) })
+	return s.sendMCP(ctx, id, r, func() error { return s.sendAcknowledged(ctx, r.draftID, r.revision, digest, &ruleSend{from: r.from}) })
 }
 
 // sendMCP sends claimed request id with send and ends it audited by the
@@ -356,6 +364,15 @@ func (s *Service) endMCPSend(ctx context.Context, id int64, claimed bool, decisi
 // auditMCPSend records an MCP send of draftID decided as decision.
 func (s *Service) auditMCPSend(ctx context.Context, draftID int64, decision string) error {
 	return s.gateway().Record(ctx, gateway.Entry{Source: AuditMCP, Tool: "send_draft", TargetKind: "draft", TargetID: draftID, Decision: decision})
+}
+
+// sendAddress is the address a draft of acc with From header from is sent
+// as: its identity's, or the account's own (ADR 0047).
+func sendAddress(acc Account, from string) string {
+	if a, err := netmail.ParseAddress(from); err == nil {
+		return a.Address
+	}
+	return acc.Email
 }
 
 // firstTime are d's recipients the account has never written to: no message
