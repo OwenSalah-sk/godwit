@@ -769,7 +769,8 @@ function Compose({
       failure(e);
     }
   };
-  // A SimpleLogin alias (ADR 0053): the account it goes through first, if another, then the alias.
+  // A SimpleLogin alias (ADR 0053), and the account it goes through if another: one write, so
+  // a failure leaves the draft as it was and the From shown back is the one it sends (#1080).
   const onAlias = async (account: number, al: number) => {
     if (!sv || (account === from && al === alias)) return;
     const prev = { from, identity, alias, relay };
@@ -784,14 +785,9 @@ function Compose({
     setAlias(al);
     setRelay(undefined); // a SimpleLogin alias ends a reply through an Apple relay alias
     try {
-      if (account !== prev.from || prev.identity !== 0) {
-        const r = await sv.run((rev) => api.setFrom(account, 0, rev));
-        if (!r || r.conflict) return back();
-        setSignature(sigOf(r));
-      }
-      const r = await sv.run((rev) => api.setAlias(al, rev));
+      const r = await sv.run((rev) => api.setAlias(account, al, rev));
       if (!r || r.conflict) back();
-      // The account's own From may have taken an identity's group out of Cc (#1081).
+      // Leaving an identity may drop its Reply-To and its group in Cc (#1081).
       else adoptFrom(r);
     } catch (e) {
       back();

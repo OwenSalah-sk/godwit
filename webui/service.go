@@ -44,6 +44,7 @@ type Service interface {
 	SimpleLogin(ctx context.Context) (core.SimpleLoginState, error)
 	ListSimpleLoginAliases(ctx context.Context, accountID int64) ([]core.SimpleLoginAlias, error)
 	SetDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID, revision int64) (core.Draft, error)
+	SetDraftFromSimpleLoginAlias(ctx context.Context, draftID, accountID, aliasID, revision int64) (core.Draft, error)
 	SimpleLoginAliasOptions(ctx context.Context, hostname string) (core.SimpleLoginAliasOptions, error)
 	CreateSimpleLoginAlias(ctx context.Context, in core.SimpleLoginAliasInput) (core.SimpleLoginAlias, error)
 	ListModelServices(ctx context.Context) ([]core.ModelService, error)

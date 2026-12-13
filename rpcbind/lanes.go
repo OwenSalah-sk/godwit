@@ -31,7 +31,7 @@ var interactiveMethods = map[string]bool{
 	"NewDraft": true, "NewMailtoDraft": true, "GetDraft": true, "SaveDraft": true,
 	"DeleteDraftIfEmpty": true, "AddAttachment": true, "AddAttachmentAt": true, "RemoveAttachment": true,
 	"RemoveAttachmentAt": true, "SetDraftAccount": true, "SetDraftFrom": true, "ListIdentities": true,
-	"SimpleLogin": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true, "ListOutbox": true, "DraftAttachmentFiles": true,
+	"SimpleLogin": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true, "SetDraftFromSimpleLoginAlias": true, "ListOutbox": true, "DraftAttachmentFiles": true,
 	"Find": true, "SignatureShown": true,
 	// The compose page's Load also reads the Wit panel's state (webui
 	// witInfo): on B these queued behind badge scans.

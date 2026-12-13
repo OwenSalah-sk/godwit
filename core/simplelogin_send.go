@@ -50,16 +50,67 @@ func (s *Service) SetDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID
 		return Draft{}, err
 	}
 	defer end()
+	return s.setDraftSimpleLoginAlias(ctx, draftID, aliasID, revision)
+}
+
+// SetDraftFromSimpleLoginAlias sends the draft from the cached alias
+// aliasID through accountID, as the From menu picks an alias (ADR 0053):
+// a draft on another account, or sent as one of its 发件身份, first moves
+// to accountID's own address as SetDraftFrom(accountID, 0) does, and the
+// move and the alias are one write. Either both are stored or neither is:
+// the draft is never left on the new account's own address with no alias
+// (#1080). The account's address must be a mailbox of the alias
+// (ErrSimpleLoginMailbox). The revision grows by one; revision must be
+// the stored one (ErrStaleDraft).
+func (s *Service) SetDraftFromSimpleLoginAlias(ctx context.Context, draftID, accountID, aliasID, revision int64) (Draft, error) {
+	ctx, end, err := s.begin(ctx, 0)
+	if err != nil {
+		return Draft{}, err
+	}
+	defer end()
+	alias, err := s.enabledSimpleLoginAlias(ctx, aliasID)
+	if err != nil {
+		return Draft{}, err
+	}
+	acc, err := s.account(ctx, accountID)
+	if err != nil {
+		return Draft{}, err
+	}
+	if !alias.hasMailbox(acc.Email) {
+		return Draft{}, ErrSimpleLoginMailbox
+	}
+	d, err := s.GetDraft(ctx, draftID)
+	if err != nil {
+		return Draft{}, err
+	}
+	if d.Revision != revision {
+		return Draft{}, ErrStaleDraft
+	}
+	if d.AccountID == accountID && d.IdentityID == 0 { // already there: its signature stays
+		return s.setDraftSimpleLoginAlias(ctx, draftID, aliasID, revision)
+	}
+	return s.moveDraft(ctx, draftID, accountID, 0, alias.Email, revision)
+}
+
+// enabledSimpleLoginAlias is the cached alias id, with the integration on
+// (ErrSimpleLoginOff).
+func (s *Service) enabledSimpleLoginAlias(ctx context.Context, id int64) (SimpleLoginAlias, error) {
+	r, err := s.simpleLoginRow(ctx)
+	if err != nil {
+		return SimpleLoginAlias{}, err
+	}
+	if !r.Enabled {
+		return SimpleLoginAlias{}, ErrSimpleLoginOff
+	}
+	return s.simpleLoginAlias(ctx, "id = ?", id)
+}
+
+// setDraftSimpleLoginAlias is SetDraftSimpleLoginAlias, unaudited, in a call begun.
+func (s *Service) setDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID, revision int64) (Draft, error) {
 	var alias SimpleLoginAlias
 	if aliasID != 0 {
-		r, err := s.simpleLoginRow(ctx)
-		if err != nil {
-			return Draft{}, err
-		}
-		if !r.Enabled {
-			return Draft{}, ErrSimpleLoginOff
-		}
-		if alias, err = s.simpleLoginAlias(ctx, "id = ?", aliasID); err != nil {
+		var err error
+		if alias, err = s.enabledSimpleLoginAlias(ctx, aliasID); err != nil {
 			return Draft{}, err
 		}
 	}

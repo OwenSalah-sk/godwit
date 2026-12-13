@@ -845,14 +845,14 @@ test("switching to a SimpleLogin alias takes the identity's group out of Cc for 
     replyTo: "",
     cc: ["bob@x.com"], // the group went, the Cc the user added stays
   };
-  vi.mocked(api.setFrom).mockResolvedValue({ ...change, revision: 8 });
-  vi.mocked(api.setAlias).mockResolvedValue({ ...change, revision: 9 });
+  vi.mocked(api.setAlias).mockResolvedValue({ ...change, revision: 8 });
   render(<ComposePage />);
   await body();
   expect(screen.getByRole("button", { name: "移除 contact@x.com" })).toBeInTheDocument();
   await pickAccount("hi@sl.io");
-  await waitFor(() => expect(api.setAlias).toHaveBeenCalledWith(30, 8));
-  expect(api.setFrom).toHaveBeenCalledWith(1, 0, 7);
+  // Leaving the identity for the account's own address and the alias is one call (#1080).
+  await waitFor(() => expect(api.setAlias).toHaveBeenCalledWith(1, 30, 7));
+  expect(api.setFrom).not.toHaveBeenCalled();
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "移除 contact@x.com" })).not.toBeInTheDocument(),
   );
@@ -895,6 +895,54 @@ test("an account switch that conflicts reverts the pill", async () => {
   );
   expect(screen.getByText("-- me")).toBeInTheDocument();
   expect(screen.getByRole("alertdialog")).toHaveTextContent("草稿在别处被修改");
+});
+
+// A SimpleLogin alias that only another account can send from (#1080).
+const withAlias = {
+  ...state,
+  accounts: [
+    state.accounts[0],
+    { ...state.accounts[1], aliases: [{ id: 9, name: "", email: "shop@sl.x", lastSent: 1 }] },
+  ],
+};
+
+test("an alias of another account moves the draft and binds the alias in one call", async () => {
+  vi.mocked(api.load).mockResolvedValue(withAlias);
+  vi.mocked(api.setAlias).mockResolvedValue({
+    revision: 8,
+    attachments: [],
+    conflict: false,
+    signatureHtml: "<p>-- work</p>",
+    updatedAt: new Date(2026, 9, 10, 11, 42).getTime(),
+    replyTo: "",
+    cc: [],
+  });
+  render(<ComposePage />);
+  await body();
+  await pickAccount("shop@sl.x");
+  await waitFor(() => expect(api.setAlias).toHaveBeenCalledExactlyOnceWith(2, 9, 7));
+  expect(api.setFrom).not.toHaveBeenCalled();
+  expect(await screen.findByText("-- work")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "发件账户" })).toHaveTextContent("shop@sl.x");
+});
+
+test("an alias that fails to bind leaves the From shown as the one the draft sends", async () => {
+  vi.mocked(api.load).mockResolvedValue(withAlias);
+  vi.mocked(api.setAlias).mockRejectedValue(new Error("SimpleLogin is off"));
+  render(<ComposePage />);
+  await body();
+  await pickAccount("shop@sl.x");
+  await waitFor(() => expect(api.setAlias).toHaveBeenCalledWith(2, 9, 7));
+  expect(api.setFrom).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "发件账户" })).toHaveTextContent("me@x.com"),
+  );
+  expect(screen.getByText("-- me")).toBeInTheDocument();
+  // Nothing was written: the send that follows is of the revision the window shows, from me@x.com.
+  await userEvent.click(screen.getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(api.send).toHaveBeenCalled());
+  expect(vi.mocked(api.send).mock.calls[0][0]).toBe(7);
+  expect(screen.getByRole("button", { name: "发件账户" })).toHaveTextContent("me@x.com");
 });
 
 test("attachments: add reports oversize, × removes", async () => {

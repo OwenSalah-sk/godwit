@@ -423,3 +423,61 @@ func TestSimpleLoginShown(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Dave <dave@example.org>"}, th.Messages[0].To)
 }
+
+// An alias picked from another account's draft moves the draft and binds
+// the alias in one write: when the alias cannot be bound, the draft stays on
+// its account, never left on the other account's own address, from where a
+// send would show the user's real address to the recipients (#1080).
+func TestSimpleLoginAliasFromOtherAccount(t *testing.T) {
+	e, sl, _ := simpleLoginEnv(t)
+	other := e.addAccount(t, "other@example.com")
+	elsewhere := sl.AddAlias("elsewhere@sl.example", "Elsewhere", "other@example.com")
+	e.enableSimpleLogin(t, sl)
+
+	d, err := e.s.NewDraft(bg, e.acc.ID, "new", 0)
+	require.NoError(t, err)
+	d.To, d.Subject, d.HTML = []string{"bob@example.org"}, "hello", "<p>hi</p>"
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	unchanged := func(t *testing.T) {
+		t.Helper()
+		got, err := e.s.GetDraft(bg, d.ID)
+		require.NoError(t, err)
+		assert.Equal(t, e.acc.ID, got.AccountID, "still on its account")
+		assert.Equal(t, d.Revision, got.Revision, "nothing written")
+		assert.Empty(t, got.SimpleLoginAlias)
+	}
+
+	_, err = e.s.SetDraftFromSimpleLoginAlias(bg, d.ID, e.acc.ID, elsewhere, d.Revision)
+	assert.ErrorIs(t, err, ErrSimpleLoginMailbox, "alice is no mailbox of that alias")
+	unchanged(t)
+	_, err = e.s.SetDraftFromSimpleLoginAlias(bg, d.ID, other.ID, elsewhere, d.Revision-1)
+	assert.ErrorIs(t, err, ErrStaleDraft)
+	unchanged(t)
+
+	// The integration turned off before the alias is bound: the move does not happen either.
+	_, err = e.s.SetSimpleLogin(bg, SimpleLoginSetup{BaseURL: sl.URL})
+	require.NoError(t, err)
+	_, err = e.s.SetDraftFromSimpleLoginAlias(bg, d.ID, other.ID, elsewhere, d.Revision)
+	assert.ErrorIs(t, err, ErrSimpleLoginOff)
+	unchanged(t)
+
+	e.enableSimpleLogin(t, sl)
+	got, err := e.s.SetDraftFromSimpleLoginAlias(bg, d.ID, other.ID, elsewhere, d.Revision)
+	require.NoError(t, err)
+	assert.Equal(t, other.ID, got.AccountID)
+	assert.Equal(t, d.Revision+1, got.Revision, "one write")
+	assert.Equal(t, "elsewhere@sl.example", got.SimpleLoginAlias)
+	assertFrom(t, got.From, "Elsewhere", "elsewhere@sl.example")
+
+	// Already on that account's own address: only the alias changes, the signature stays.
+	got, err = e.s.SetDraftSimpleLoginAlias(bg, d.ID, 0, got.Revision)
+	require.NoError(t, err)
+	got, err = e.s.SetDraftSignature(bg, d.ID, 0, got.Revision)
+	require.NoError(t, err)
+	body := got.HTML
+	got, err = e.s.SetDraftFromSimpleLoginAlias(bg, d.ID, other.ID, elsewhere, got.Revision)
+	require.NoError(t, err)
+	assert.Equal(t, "elsewhere@sl.example", got.SimpleLoginAlias)
+	assert.Equal(t, body, got.HTML, "the account's signature is not put back")
+}

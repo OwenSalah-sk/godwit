@@ -223,6 +223,7 @@ SetAppleRelayMailbox
 SetConversationModel
 SetDraftAccount
 SetDraftFrom
+SetDraftFromSimpleLoginAlias
 SetDraftModel
 SetDraftSignature
 SetDraftSimpleLoginAlias

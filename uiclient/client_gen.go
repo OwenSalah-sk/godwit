@@ -869,6 +869,10 @@ func (cl *Client) SetDraftFrom(ctx context.Context, id int64, accountID int64, i
 	return call[core.Draft](cl, ctx, "SetDraftFrom", id, accountID, identityID, revision)
 }
 
+func (cl *Client) SetDraftFromSimpleLoginAlias(ctx context.Context, draftID int64, accountID int64, aliasID int64, revision int64) (core.Draft, error) {
+	return call[core.Draft](cl, ctx, "SetDraftFromSimpleLoginAlias", draftID, accountID, aliasID, revision)
+}
+
 func (cl *Client) SetDraftModel(ctx context.Context, draftID int64, model string) error {
 	return callErr(cl, ctx, "SetDraftModel", draftID, model)
 }

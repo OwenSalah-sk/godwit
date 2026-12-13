@@ -490,16 +490,23 @@ func (p *ComposePage) SetAccount(ctx context.Context, id, revision int64) (Chang
 }
 
 // SetAlias sends the calling window's draft from SimpleLogin alias alias
-// (0: from its account again), as the From menu picks it (ADR 0053); the
-// draft's account must be one of the alias's mailboxes. revision must be
-// the stored one, else Conflict.
-func (p *ComposePage) SetAlias(ctx context.Context, alias, revision int64) (FromChange, error) {
+// through account, as the From menu picks it (ADR 0053): account's address
+// must be one of the alias's mailboxes. A draft on another account (or sent
+// as a 发件身份) moves to account's own address in the same write, so a
+// failure leaves it as it was (#1080). Alias 0 sends it from its account
+// again (account unused). revision must be the stored one, else Conflict.
+func (p *ComposePage) SetAlias(ctx context.Context, account, alias, revision int64) (FromChange, error) {
 	_, svc, s, err := p.open(ctx)
 	if err != nil {
 		return FromChange{}, err
 	}
 	defer s.mu.Unlock()
-	d, err := svc.SetDraftSimpleLoginAlias(ctx, s.draftID, alias, revision)
+	var d core.Draft
+	if alias == 0 {
+		d, err = svc.SetDraftSimpleLoginAlias(ctx, s.draftID, 0, revision)
+	} else {
+		d, err = svc.SetDraftFromSimpleLoginAlias(ctx, s.draftID, account, alias, revision)
+	}
 	if errors.Is(err, core.ErrStaleDraft) {
 		return FromChange{Change: conflict}, nil
 	}
