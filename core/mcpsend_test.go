@@ -5,10 +5,12 @@ import (
 	"context"
 	netmail "net/mail"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/godwit-email/godwit/core/events"
+	"github.com/godwit-email/godwit/core/store"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -169,6 +171,74 @@ func TestMCPSendFirstTime(t *testing.T) {
 	_, err = e.s.RequestMCPSend(bg, d.ID, d.Revision)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"carol@example.com", "dave@example.com"}, e.pendingSends(t)[0].FirstTime)
+}
+
+// The confirmation shows Godwit's interface what accepting it mails, a
+// program's placeholders restored as in the draft list (ADR 0043), while a
+// program reading the request or the draft back still gets the placeholders
+// and a notification shows only the subject as the program wrote it (#1084).
+func TestMCPSendShownRestored(t *testing.T) {
+	const card = "4111 1111 1111 1111"
+	e, _ := mcpSendEnv(t, MCPSendConfirm, true)
+	m, err := e.s.masker()
+	require.NoError(t, err)
+	p, err := m.Text(card)
+	require.NoError(t, err)
+	addr, err := m.Text("erin@example.com")
+	require.NoError(t, err)
+	api := WithExternalSource(bg, AuditMCP)
+	d, err := e.s.NewDraft(api, e.acc.ID, "new", 0)
+	require.NoError(t, err)
+	d.To, d.Subject, d.HTML = []string{addr}, "Card "+p, "<p>Card "+p+"</p>"
+	d, err = e.s.SaveDraft(api, d)
+	require.NoError(t, err)
+	_, err = e.s.RequestMCPSend(api, d.ID, d.Revision)
+	require.NoError(t, err)
+
+	ui := WithUISession(bg, e.s)
+	ps, err := e.s.PendingMCPSends(ui)
+	require.NoError(t, err)
+	require.Len(t, ps, 1)
+	list, err := e.s.ListDrafts(ui, e.acc.ID)
+	require.NoError(t, err)
+	shown := slices.DeleteFunc(list, func(x Draft) bool { return x.ID != d.ID })
+	require.Len(t, shown, 1)
+	assert.Equal(t, "Card "+card, ps[0].Draft.Subject)
+	assert.Contains(t, ps[0].Draft.HTML, "Card "+card)
+	assert.Equal(t, []string{"erin@example.com"}, ps[0].Draft.To)
+	assert.Equal(t, []string{"erin@example.com"}, ps[0].FirstTime)
+	assert.Equal(t, shown[0].Subject, ps[0].Draft.Subject, "the confirmation shows what the draft list shows")
+	assert.Equal(t, shown[0].HTML, ps[0].Draft.HTML)
+	assert.Equal(t, "Card "+p, ps[0].Subject, "a notification never shows the restored subject")
+
+	back, err := e.s.PendingMCPSends(api)
+	require.NoError(t, err)
+	require.Len(t, back, 1)
+	assert.Equal(t, "Card "+p, back[0].Draft.Subject, "a program never gets the value back")
+	assert.Equal(t, []string{addr}, back[0].Draft.To)
+	assert.Equal(t, []string{addr}, back[0].FirstTime)
+	again, err := e.s.GetDraft(api, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Card "+p, again.Subject)
+
+	require.NoError(t, e.s.ResolveMCPSend(ui, ps[0].ID, true))
+	assert.Equal(t, ps[0].Draft.Subject, store.Str(e.rows(t, "SELECT subject FROM outbox")[0][0]), "what was confirmed is what is sent")
+	assert.Equal(t, `["erin@example.com"]`, store.Str(e.rows(t, "SELECT rcpts FROM outbox")[0][0]))
+}
+
+// A draft whose placeholder cannot be restored is never sent, so it is never
+// put to the user to confirm.
+func TestMCPSendUnrestorableRefused(t *testing.T) {
+	e, _ := mcpSendEnv(t, MCPSendConfirm, true)
+	api := WithExternalSource(bg, AuditMCP)
+	d, err := e.s.NewDraft(api, e.acc.ID, "new", 0)
+	require.NoError(t, err)
+	d.To, d.Subject = []string{"bob@example.com"}, "Card {{BANK_CARD_aaaaaaaaaaaa}}"
+	d, err = e.s.SaveDraft(api, d)
+	require.NoError(t, err)
+	_, err = e.s.RequestMCPSend(api, d.ID, d.Revision)
+	require.ErrorIs(t, err, ErrPlaceholder)
+	assert.Empty(t, e.pendingSends(t))
 }
 
 func TestMCPSendReject(t *testing.T) {

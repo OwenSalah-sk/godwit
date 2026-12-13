@@ -85,7 +85,7 @@ func (a *App) showMCPSends(ps []core.MCPSend) {
 		return
 	}
 	a.plat.ShowWindow()
-	subject := s.req.Draft.Subject
+	subject := s.req.Subject // as the program wrote it: a notification never shows what masking hid
 	if subject == "" {
 		subject = i18n.T("mail.no_subject")
 	}
