@@ -19,6 +19,7 @@ vi.mock("@/mygo", () => ({
     setAccount: vi.fn(),
     setSignature: vi.fn(),
     setFrom: vi.fn(),
+    setAlias: vi.fn(),
     addAttachments: vi.fn(),
     addImage: vi.fn(),
     attachDropped: vi.fn(),
@@ -819,6 +820,57 @@ test("picking an identity shown as a mailbox on a reply puts its group in Cc (AD
   await waitFor(() =>
     expect(api.save).toHaveBeenLastCalledWith(expect.objectContaining({ cc: ["contact@x.com"] })),
   );
+});
+
+test("switching to a SimpleLogin alias takes the identity's group out of Cc for good (#1081)", async () => {
+  // A reply sent as an identity shown as a mailbox: its group is in Cc (ADR 0052).
+  vi.mocked(api.load).mockResolvedValue({
+    ...state,
+    accounts: [
+      {
+        ...state.accounts[0],
+        aliases: [{ id: 30, name: "", email: "hi@sl.io", lastSent: 1 }],
+        simpleLogin: true,
+      },
+      state.accounts[1],
+    ],
+    identity: 5,
+    cc: ["contact@x.com", "bob@x.com"],
+  });
+  const change = {
+    attachments: [],
+    conflict: false,
+    signatureHtml: "<p>-- me</p>",
+    updatedAt: new Date(2026, 9, 10, 11, 42).getTime(),
+    replyTo: "",
+    cc: ["bob@x.com"], // the group went, the Cc the user added stays
+  };
+  vi.mocked(api.setFrom).mockResolvedValue({ ...change, revision: 8 });
+  vi.mocked(api.setAlias).mockResolvedValue({ ...change, revision: 9 });
+  render(<ComposePage />);
+  await body();
+  expect(screen.getByRole("button", { name: "移除 contact@x.com" })).toBeInTheDocument();
+  await pickAccount("hi@sl.io");
+  await waitFor(() => expect(api.setAlias).toHaveBeenCalledWith(30, 8));
+  expect(api.setFrom).toHaveBeenCalledWith(1, 0, 7);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "移除 contact@x.com" })).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("button", { name: "移除 bob@x.com" })).toBeInTheDocument();
+  // Only the subject changes, then Send: neither the save nor what is sent brings the group back.
+  const subject = screen.getByRole("textbox", { name: "主题" });
+  fireEvent.change(subject, { target: { value: "你好!" } });
+  await userEvent.click(screen.getByRole("button", { name: "发送" }));
+  await waitFor(() => expect(api.send).toHaveBeenCalled());
+  const save = vi.mocked(api.save).mock;
+  const switched = vi.mocked(api.setAlias).mock.invocationCallOrder[0];
+  const after = save.calls
+    .filter((_, i) => save.invocationCallOrder[i] > switched)
+    .map((c) => c[0]);
+  expect(after.at(-1)).toEqual(expect.objectContaining({ subject: "你好!", cc: ["bob@x.com"] }));
+  for (const e of after) expect(e.cc).not.toContain("contact@x.com");
+  // Send goes ahead on the revision that save wrote.
+  expect(order(vi.mocked(api.send))).toBeGreaterThan(save.invocationCallOrder.at(-1) ?? 0);
 });
 
 test("an account switch that conflicts reverts the pill", async () => {

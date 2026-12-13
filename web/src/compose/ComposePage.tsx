@@ -730,6 +730,22 @@ function Compose({
       setSending(false);
     }
   };
+  /** Takes what a From change (SetFrom, SetAlias) left in the draft: shown, and kept by the next save. */
+  const adoptFrom = (r: {
+    signatureHtml: string;
+    updatedAt: number;
+    replyTo: string;
+    cc?: string[];
+  }) => {
+    setSignature(sigOf(r));
+    setSavedAt(fmt(new Date(r.updatedAt)));
+    // The identity's Reply-To may have replaced the draft's.
+    if (r.replyTo !== cur.current.replyTo) edit({ replyTo: r.replyTo });
+    // On a reply, an identity shown as a mailbox keeps its group in Cc, and leaving it takes the
+    // group out (ADR 0052); Cc the user added stays, core keeps it.
+    const cc = r.cc ?? [];
+    if (JSON.stringify(cc) !== JSON.stringify(cur.current.cc)) edit({ cc });
+  };
   const onFrom = async (account: number, ident: number) => {
     if (!sv || (account === from && ident === identity && alias === 0 && relay === undefined))
       return;
@@ -747,15 +763,7 @@ function Compose({
     try {
       const r = await sv.run((rev) => api.setFrom(account, ident, rev));
       if (!r || r.conflict) back();
-      else {
-        setSignature(sigOf(r));
-        setSavedAt(fmt(new Date(r.updatedAt)));
-        // The identity's Reply-To may have replaced the draft's: shown, and kept by the next save.
-        if (r.replyTo !== cur.current.replyTo) edit({ replyTo: r.replyTo });
-        // On a reply, an identity shown as a mailbox keeps its group in Cc (ADR 0052).
-        const cc = r.cc ?? [];
-        if (JSON.stringify(cc) !== JSON.stringify(cur.current.cc)) edit({ cc });
-      }
+      else adoptFrom(r);
     } catch (e) {
       back();
       failure(e);
@@ -783,7 +791,8 @@ function Compose({
       }
       const r = await sv.run((rev) => api.setAlias(al, rev));
       if (!r || r.conflict) back();
-      else setSavedAt(fmt(new Date(r.updatedAt)));
+      // The account's own From may have taken an identity's group out of Cc (#1081).
+      else adoptFrom(r);
     } catch (e) {
       back();
       failure(e);
