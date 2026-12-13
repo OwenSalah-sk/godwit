@@ -1035,7 +1035,7 @@ func (a *App) saveAttachment(att core.AttachmentInfo) {
 			return
 		}
 		a.download(downloadSave, dst, []core.AttachmentInfo{att}, func(ctx context.Context) error {
-			return a.svc.FetchAttachments(ctx, []int64{att.ID}, func(src string, _ core.AttachmentInfo) error { return copyFile(src, dst) })
+			return a.svc.FetchAttachments(ctx, []int64{att.ID}, func(src string, _ core.AttachmentInfo) error { return saveFile(src, dst) })
 		}, a.toastErr)
 	})
 }
@@ -1059,6 +1059,34 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	_ = markFromInternet(dst) // best effort, as browsers do: a volume without the mark (FAT) still gets the file
+	return nil
+}
+
+// saveFile copies an attachment to the path the user chose. A new file is
+// created exclusively and removed if the copy fails; an existing one goes
+// through replaceFile, so a failed copy leaves it as it was.
+func saveFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	if errors.Is(err, fs.ErrExist) {
+		return replaceFile(src, dst)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(dst)
+		return err
+	}
+	_ = markFromInternet(dst)
 	return nil
 }
 
