@@ -3,6 +3,7 @@ package mail
 import (
 	"encoding/base64"
 	"mime"
+	netmail "net/mail"
 	"regexp"
 	"strconv"
 	"strings"
@@ -123,4 +124,24 @@ func addressList(h *gomail.Header, key string) []*gomail.Address {
 		}
 	}
 	return l
+}
+
+// addressParser is net/mail's, decoding encoded words in any charset
+// go-message knows; net/mail's own fails the whole address on gb18030.
+var addressParser = &netmail.AddressParser{WordDecoder: headerWords}
+
+// ParseAddress parses one address as net/mail does, then decodes a display
+// name it left in encoded words: one in a charset net/mail does not know
+// (#1111), split at byte boundaries, or quoted.
+func ParseAddress(s string) (*netmail.Address, error) {
+	a, err := addressParser.Parse(joinEncodedWords(s))
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(a.Name, "=?") {
+		if d, err := headerWords.DecodeHeader(joinEncodedWords(a.Name)); err == nil {
+			a.Name = d
+		}
+	}
+	return a, nil
 }

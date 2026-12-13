@@ -378,3 +378,27 @@ func TestDecodePartBase64IgnoresStrayBytes(t *testing.T) {
 		assert.Equal(t, want, string(got), "%q", data)
 	}
 }
+
+// An address whose name is in encoded words net/mail cannot decode still
+// parses, with its name decoded (#1111).
+func TestParseAddressDecodesAnyCharset(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"=?gb18030?B?1tyzrA==?= <a@example.cn>":                  {"周超", "a@example.cn"},
+		"=?UTF-8?B?5Y2O6LCK5bu66K6+LVNBUOmhueebrumDqA==?= <b@x>": {"华谊建设-SAP项目部", "b@x"},
+		`"=?GBK?B?1tw=?= =?GBK?B?s6w=?=" <c@x>`:                  {"周超", "c@x"},
+		"=?GBK?B?1tw=?= =?GBK?B?s6w=?= <d@x>":                    {"周超", "d@x"},
+		"Bob <e@x>":                                              {"Bob", "e@x"},
+	} {
+		a, err := mail.ParseAddress(in)
+		if err != nil {
+			t.Errorf("%s: %v", in, err)
+			continue
+		}
+		if a.Name != want[0] || a.Address != want[1] {
+			t.Errorf("%s: %q <%s>, want %q <%s>", in, a.Name, a.Address, want[0], want[1])
+		}
+	}
+	if got := mail.AddrKey("=?gb18030?B?1tyzrA==?= <A@Example.cn>"); got != "a@example.cn" {
+		t.Errorf("AddrKey: %q", got)
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"html"
-	"net/mail"
 	"strings"
 
 	"github.com/godwit-email/godwit/internal/i18n"
@@ -12,7 +11,7 @@ import (
 
 // AddrKey is the lowercased bare address of an address string ("Bob <b@x>" → "b@x").
 func AddrKey(s string) string {
-	if a, err := mail.ParseAddress(s); err == nil {
+	if a, err := ParseAddress(s); err == nil {
 		return strings.ToLower(a.Address)
 	}
 	return strings.ToLower(strings.TrimSpace(s))

@@ -159,6 +159,29 @@ func TestContactNameMostUsed(t *testing.T) {
 	assert.Equal(t, map[string]string{"notifications@github.com": "GitHub", "carol@x": "Caroline"}, names)
 }
 
+// A name still in RFC 2047 words, in a charset net/mail cannot decode, is
+// decoded for the contact and its search terms (#1111).
+func TestContactNameDecodesEncodedWords(t *testing.T) {
+	s := newMailContextService(t)
+	addMessage(t, s, "a", "=?gb18030?B?1tyzrA==?= <zhou@example.cn>", "", "", 100)
+	addMessage(t, s, "b", `"=?GBK?B?1tw=?= =?GBK?B?s6w=?=" <zhou2@example.cn>`, "", "", 100)
+	got, err := s.Contacts(t.Context())
+	require.NoError(t, err)
+	names := map[string]string{}
+	for _, c := range got {
+		names[c.Address] = c.Name
+	}
+	assert.Equal(t, map[string]string{"zhou@example.cn": "周超", "zhou2@example.cn": "周超"}, names)
+
+	found, err := s.SearchContacts(t.Context(), "周超", 10)
+	require.NoError(t, err)
+	var addrs []string
+	for _, c := range found {
+		addrs = append(addrs, c.Address)
+	}
+	assert.ElementsMatch(t, []string{"zhou@example.cn", "zhou2@example.cn"}, addrs)
+}
+
 // Mail to a contact counts and lists alike: past a page of near misses of
 // their address, with nothing repeated on the next, and for an address JSON
 // escapes (& is \u0026 in the stored recipients).

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/mail"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,7 +80,7 @@ func messageItem(m core.MessageSummary) mailItem {
 }
 
 func displayName(from string) string {
-	if a, err := mail.ParseAddress(from); err == nil {
+	if a, err := gomail.ParseAddress(from); err == nil {
 		if a.Name != "" {
 			return a.Name
 		}

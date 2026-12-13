@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -502,7 +501,7 @@ func (s *Service) contacts(ctx context.Context, accountID int64) ([]Contact, err
 	}
 
 	tally := func(m map[string]use, h string, n, date int64) {
-		a, err := mail.ParseAddress(h)
+		a, err := gomail.ParseAddress(h)
 		if err != nil || a.Name == "" {
 			return
 		}
@@ -524,7 +523,7 @@ func (s *Service) contacts(ctx context.Context, accountID int64) ([]Contact, err
 			builds = append(builds, cb)
 			byAddr[addr] = cb
 		}
-		if a, err := mail.ParseAddress(h); err == nil && a.Name != "" {
+		if a, err := gomail.ParseAddress(h); err == nil && a.Name != "" {
 			addUniqueTerm(&cb.terms, a.Name)
 		}
 		return addr, cb

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/mail"
 	"os"
 	"slices"
 	"strconv"
@@ -108,7 +107,7 @@ const msgCols = `m.id, m.thread_id, ` + shownFolder + `, m.subject, m.from_addr,
 var msgColCount = strings.Count(msgCols, ",") + 1
 
 func explicitHeaderName(from string) string {
-	a, err := mail.ParseAddress(from)
+	a, err := gomail.ParseAddress(from)
 	if err != nil {
 		return ""
 	}
@@ -802,7 +801,7 @@ func (s *Service) readMessage(ctx context.Context, id int64, loadRemoteImages, l
 
 // displayName is the From's name, or its address when it has none.
 func displayName(from string) string {
-	a, err := mail.ParseAddress(from)
+	a, err := gomail.ParseAddress(from)
 	switch {
 	case err != nil:
 		return from
