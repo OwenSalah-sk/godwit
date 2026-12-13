@@ -997,7 +997,7 @@ func (s *Service) send(ctx context.Context, draftID, want int64, rs *ruleSend) e
 // queued already is ErrStaleDraft. A rule's send (rs) carries its marker
 // header and writes rs.stmts with the item, in one transaction.
 func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []string, rs *ruleSend) error {
-	if err := s.prepareSimpleLoginSend(ctx, draftID); err != nil { // its network before the locks
+	if err := s.prepareSimpleLoginSend(ctx, draftID, rev); err != nil { // its network before the locks
 		return err
 	}
 	release, err := s.stopDraftRuns(ctx, draftID) // Wit proposes nothing for the queued draft

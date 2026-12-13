@@ -291,11 +291,20 @@ func (s *Service) simpleLoginReverseSeen(ctx context.Context, alias string) (map
 // prepareSimpleLoginSend makes the SimpleLogin contacts a draft from an
 // alias still needs, before the send takes its locks: the only network a
 // send from an alias adds, to the integration's host. A draft from no alias
-// needs nothing.
-func (s *Service) prepareSimpleLoginSend(ctx context.Context, draftID int64) error {
+// needs nothing. A draft no longer at revision rev (any, if rev < 0) is
+// errSendChanged before anything reaches SimpleLogin: a stale send never
+// hands it the recipients of a later revision. enqueue checks the revision
+// again under its locks, for an edit made while the contacts were made.
+func (s *Service) prepareSimpleLoginSend(ctx context.Context, draftID, rev int64) error {
 	d, err := s.GetDraft(ctx, draftID)
-	if err != nil || d.SimpleLoginAlias == "" {
+	if err != nil {
 		return err
+	}
+	if rev >= 0 && d.Revision != rev {
+		return errSendChanged
+	}
+	if d.SimpleLoginAlias == "" {
+		return nil
 	}
 	if err := s.expandDraft(ctx, &d); err != nil {
 		return err

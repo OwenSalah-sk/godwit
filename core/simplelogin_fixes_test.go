@@ -126,3 +126,36 @@ func TestSimpleLoginPeopleMergesFields(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, slPerson{name: "Bob Smith", email: "bob@example.org"}, got[ra])
 }
+
+// A send of a revision the draft has left behind makes no SimpleLogin
+// contact for the later revision's recipients: it is ErrStaleDraft before
+// anything reaches SimpleLogin (#1083).
+func TestSimpleLoginStaleSendMakesNoContact(t *testing.T) {
+	e, sl, shop := simpleLoginEnv(t)
+	e.enableSimpleLogin(t, sl)
+
+	d, err := e.s.NewDraft(bg, e.acc.ID, "new", 0)
+	require.NoError(t, err)
+	d.To, d.Subject, d.HTML = []string{"bob@example.org"}, "hello", "<p>hi</p>"
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	d, err = e.s.SetDraftSimpleLoginAlias(bg, d.ID, shop, d.Revision)
+	require.NoError(t, err)
+	stale := d.Revision
+	d.To = []string{"carol@example.org"}
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	require.NotEqual(t, stale, d.Revision)
+
+	before := countRequests(sl, "POST /api/aliases/")
+	cached := e.count(t, "SELECT count(*) FROM simplelogin_contacts")
+	assert.ErrorIs(t, e.s.SendRevision(bg, d.ID, stale), ErrStaleDraft)
+	assert.Equal(t, before, countRequests(sl, "POST /api/aliases/"), "no contact for the later revision's recipient")
+	assert.Equal(t, cached, e.count(t, "SELECT count(*) FROM simplelogin_contacts"), "nothing cached")
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM outbox WHERE draft_id = ?", d.ID), "nothing queued")
+
+	// The current revision still makes its missing contact and is queued.
+	require.NoError(t, e.s.SendRevision(bg, d.ID, d.Revision))
+	assert.Equal(t, before+1, countRequests(sl, "POST /api/aliases/"))
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM outbox WHERE draft_id = ?", d.ID))
+}
