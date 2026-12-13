@@ -425,8 +425,8 @@ func (cl *Client) ListConversations(ctx context.Context, kind string) ([]core.Co
 	return call[[]core.Conversation](cl, ctx, "ListConversations", kind)
 }
 
-func (cl *Client) ListDrafts(ctx context.Context, accountID int64) ([]core.Draft, error) {
-	return call[[]core.Draft](cl, ctx, "ListDrafts", accountID)
+func (cl *Client) ListDraftsPage(ctx context.Context, accountID int64, cursor string, limit int) (core.DraftPage, error) {
+	return call[core.DraftPage](cl, ctx, "ListDraftsPage", accountID, cursor, limit)
 }
 
 func (cl *Client) ListFolders(ctx context.Context, accountID int64) ([]core.Folder, error) {

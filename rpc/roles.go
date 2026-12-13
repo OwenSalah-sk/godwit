@@ -36,7 +36,7 @@ const (
 var mcpMethods = map[string]bool{
 	"ListAccounts": true, "ListFolders": true, "ListThreads": true, "GetThread": true,
 	"ListMessages": true, "GetMessageText": true, "Search": true, "SearchContacts": true,
-	"ListDrafts": true, "GetDraft": true, "NewDraft": true, "SaveDraft": true,
+	"ListDrafts": true, "ListDraftsPage": true, "GetDraft": true, "NewDraft": true, "SaveDraft": true,
 	"ListIdentities": true, "SetDraftFrom": true,
 	"SavedViews": true, "ViewContents": true, "ViewGroupPage": true,
 	"RequestMCPSend": true, "SetThreadDeadline": true, "AddAttachmentAt": true,

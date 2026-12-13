@@ -142,3 +142,44 @@ func TestSaveDraftCancelledContext(t *testing.T) {
 	_, err = s.SaveDraft(c, d)
 	assert.ErrorIs(t, err, context.Canceled)
 }
+
+// ListDraftsPage pages through what ListDrafts lists, in its order, ties in
+// updated_at included, none twice and none left out (#1088).
+func TestListDraftsPage(t *testing.T) {
+	keyring.MockInit()
+	s, err := core.New(ctx, core.Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { s.Close() })
+	im, smtpAddr := servers(t)
+	acc, err := s.AddAccount(ctx, input(t, im.Addr, smtpAddr, "secret"))
+	require.NoError(t, err)
+	for range 5 { // saved within a second or two: updated_at ties
+		_, err := s.NewDraft(ctx, acc.ID, "new", 0)
+		require.NoError(t, err)
+	}
+	want, err := s.ListDrafts(ctx, acc.ID)
+	require.NoError(t, err)
+	var got []int64
+	for cursor := ""; ; {
+		page, err := s.ListDraftsPage(ctx, acc.ID, cursor, 2)
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(page.Drafts), 2)
+		for _, d := range page.Drafts {
+			got = append(got, d.ID)
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
+	}
+	var ids []int64
+	for _, d := range want {
+		ids = append(ids, d.ID)
+	}
+	assert.Equal(t, ids, got)
+	none, err := s.ListDraftsPage(ctx, acc.ID+1, "", 0)
+	require.NoError(t, err)
+	assert.Empty(t, none.Drafts)
+	assert.Empty(t, none.NextCursor)
+	_, err = s.ListDraftsPage(ctx, acc.ID, "!", 0)
+	assert.Error(t, err)
+}

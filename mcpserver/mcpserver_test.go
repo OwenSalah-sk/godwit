@@ -810,3 +810,26 @@ func TestMCPCreateDraftFrom(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, after, len(before), "no draft made")
 }
+
+// list_drafts lists drafts too big together for one Local API result (#1088).
+func TestListDraftsTooBigForOneResult(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	acc := e.AddAccount(t, "alice@example.com")
+	body := "<p>" + strings.Repeat("a", 1<<20) + "</p>"
+	for i := range 17 {
+		d, err := e.Svc.NewDraft(ctx, acc.ID, "new", 0)
+		require.NoError(t, err)
+		d.Subject, d.HTML = fmt.Sprint("big ", i), body
+		_, err = e.Svc.SaveDraft(ctx, d)
+		require.NoError(t, err)
+	}
+	cs, _ := bridge(t, e)
+	text := ok(t, cs, "list_drafts", map[string]any{"account_id": acc.ID})
+	ds, err := e.Svc.ListDrafts(ctx, acc.ID)
+	require.NoError(t, err)
+	require.Len(t, ds, 17)
+	for _, d := range ds {
+		assert.Equal(t, 1, strings.Count(text, fmt.Sprintf("draft %d ·", d.ID)), "draft %d once", d.ID)
+	}
+}

@@ -571,11 +571,9 @@ func (p *mailPage) reloadList(cached bool) {
 				ids = sendable
 			}
 			for _, id := range ids {
-				var ds []core.Draft
-				if ds, err = a.svc.ListDrafts(ctx, id); err != nil {
+				if drafts, err = listDrafts(ctx, a.svc, id, drafts); err != nil {
 					break
 				}
-				drafts = append(drafts, ds...)
 			}
 			slices.SortStableFunc(drafts, func(x, y core.Draft) int { // as ListDrafts orders one account's
 				return cmp.Or(y.UpdatedAt.Compare(x.UpdatedAt), cmp.Compare(y.ID, x.ID))
@@ -3330,4 +3328,20 @@ func (p *mailPage) devHTML(it mailItem) {
 		}
 		p.devPath = path
 	})
+}
+
+// listDrafts appends the account's drafts to ds, a page at a time: in one
+// Local API result, big drafts together fail as too large (#1088).
+func listDrafts(ctx context.Context, svc Service, accountID int64, ds []core.Draft) ([]core.Draft, error) {
+	cursor := ""
+	for {
+		page, err := svc.ListDraftsPage(ctx, accountID, cursor, 0)
+		if err != nil {
+			return ds, err
+		}
+		ds = append(ds, page.Drafts...)
+		if cursor = page.NextCursor; cursor == "" {
+			return ds, nil
+		}
+	}
 }

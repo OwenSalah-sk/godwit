@@ -107,6 +107,7 @@ ListAddressBooks
 ListApprovals
 ListConversations
 ListDrafts
+ListDraftsPage
 ListFolders
 ListIdentities
 ListLabels

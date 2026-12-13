@@ -42,7 +42,7 @@ status: proposed
 | `GetMessageText` | `get_message`、`show_mail` | 邮件不在范围内时和不存在一样；附件仍只列名字、类型和大小 |
 | `Search(accountID, …)` | `search` | `accountID` 在范围外时返回空结果，和不存在的账户一样；全文检索加 `scope.messages` |
 | `SearchContacts` | `search_contacts` | 只从范围内的邮件整理联系人；只读通讯录（[0040](0040-readonly-carddav-address-books.md)）只取绑在「整个账户」都在范围内的账户上的那些，不绑账户的通讯录在设了范围时不给 |
-| `ListDrafts(accountID)` | `list_drafts` | 按 `scope.drafts`，见下 |
+| `ListDrafts(accountID)`、`ListDraftsPage(accountID, cursor, limit)` | `list_drafts`（逐页调 `ListDraftsPage`） | 按 `scope.drafts`，见下 |
 | `GetDraft` | `get_draft`、`show_draft` | 草稿不在范围内时和不存在一样（`errDraftNotFound`） |
 | `NewDraft(accountID, mode, src)` | `create_draft` | 新草稿的账户要在范围内，否则 `ErrAccountNotFound`；回复的源邮件要在范围内，否则和不存在一样 |
 | `SaveDraft` | `update_draft` | 草稿要在范围内；把发件账户换成范围外的账户返回 `ErrAccountNotFound` |

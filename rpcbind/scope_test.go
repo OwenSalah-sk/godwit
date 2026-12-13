@@ -172,6 +172,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 		},
 		"SearchContacts": {func(bool) []any { return []any{"zq7", 50} }, func(bool) []any { return []any{"", 50} }},
 		"ListDrafts":     {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{c.ID} }},
+		"ListDraftsPage": {func(w bool) []any { return []any{pick(w, b.ID), "", 0} }, func(bool) []any { return []any{c.ID, "", 0} }},
 		"GetDraft": {
 			func(w bool) []any { return []any{pick(w, bDraft.ID)} },
 			func(w bool) []any { return []any{pick(w, cDraft.ID)} },

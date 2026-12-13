@@ -489,7 +489,8 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 }
 
 // ListDrafts returns the account's drafts, most recently saved first. Drafts
-// in the outbox are not listed.
+// in the outbox are not listed. Over the Local API, ListDraftsPage: this one
+// result fails as too large once the drafts are big enough between them.
 func (s *Service) ListDrafts(ctx context.Context, accountID int64) ([]Draft, error) {
 	rows, err := s.db.Query(ctx, `SELECT id FROM drafts WHERE account_id = ? AND `+s.accessScope(ctx).drafts("drafts")+`
 		AND id NOT IN (SELECT draft_id FROM outbox WHERE draft_id IS NOT NULL) ORDER BY updated_at DESC, id DESC`, accountID)
@@ -505,6 +506,66 @@ func (s *Service) ListDrafts(ctx context.Context, accountID int64) ([]Draft, err
 		out = append(out, s.approvalView(ctx, d))
 	}
 	return out, nil
+}
+
+// DraftPage is a page of ListDraftsPage. NextCursor is "" on the last page.
+type DraftPage struct {
+	Drafts     []Draft
+	NextCursor string
+}
+
+// draftPageBytes caps a ListDraftsPage page's drafts, as JSON, well under a
+// Local API result's limit (half the 32 MiB send queue): ListDrafts answers
+// every draft in one result, which fails as too large once they hold more
+// than that between them (#1088). A var for tests.
+var draftPageBytes = 4 << 20
+
+// ListDraftsPage is ListDrafts a page at a time, for the Local API: the
+// drafts after cursor ("" for the first), in ListDrafts' order, at most limit
+// of them (50 for 0, 200 at most) and no more than draftPageBytes of JSON
+// past the first, so a page always holds one. Pages follow (updated_at, id),
+// so none repeats or skips a draft unless one is saved meanwhile, which moves
+// it to the front.
+func (s *Service) ListDraftsPage(ctx context.Context, accountID int64, cursor string, limit int) (DraftPage, error) {
+	limit = clampLimit(limit)
+	q, args := `SELECT id, updated_at FROM drafts WHERE account_id = ? AND `+s.accessScope(ctx).drafts("drafts")+`
+		AND id NOT IN (SELECT draft_id FROM outbox WHERE draft_id IS NOT NULL)`, []any{accountID}
+	if cursor != "" {
+		at, id, err := decodeCursor(cursor)
+		if err != nil {
+			return DraftPage{}, err
+		}
+		q, args = q+" AND (updated_at < ? OR (updated_at = ? AND id < ?))", append(args, at, at, id)
+	}
+	rows, err := s.db.Query(ctx, q+" ORDER BY updated_at DESC, id DESC LIMIT ?", append(args, limit+1)...)
+	if err != nil {
+		return DraftPage{}, err
+	}
+	var page DraftPage
+	size := 0
+	for i, r := range rows.Values {
+		if i == limit {
+			break
+		}
+		d, err := s.GetDraft(ctx, store.Int(r[0]))
+		if err != nil {
+			return DraftPage{}, err
+		}
+		d = s.approvalView(ctx, d)
+		b, err := json.Marshal(d)
+		if err != nil {
+			return DraftPage{}, err
+		}
+		if size += len(b) + 1; size > draftPageBytes && len(page.Drafts) > 0 {
+			break
+		}
+		page.Drafts = append(page.Drafts, d)
+	}
+	if n := len(page.Drafts); n < len(rows.Values) {
+		r := rows.Values[n-1]
+		page.NextCursor = encodeCursor(store.Int(r[1]), store.Int(r[0]))
+	}
+	return page, nil
 }
 
 // DraftCounts returns how many drafts ListDrafts lists, by account ID.

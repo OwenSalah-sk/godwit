@@ -444,14 +444,19 @@ func listDrafts(ctx context.Context, c *rpc.Client, args json.RawMessage) (strin
 	if err := decode(args, &a); err != nil {
 		return "", err
 	}
-	var ds []core.Draft
-	if err := c.Call(ctx, "ListDrafts", &ds, a.AccountID); err != nil {
-		return "", err
-	}
 	var b strings.Builder
-	for _, d := range ds {
-		draft(&b, d, false)
-		b.WriteByte('\n')
+	for cursor := ""; ; { // a page at a time: in one result, big drafts together fail as too large (#1088)
+		var page core.DraftPage
+		if err := c.Call(ctx, "ListDraftsPage", &page, a.AccountID, cursor, 0); err != nil {
+			return "", err
+		}
+		for _, d := range page.Drafts {
+			draft(&b, d, false)
+			b.WriteByte('\n')
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
+		}
 	}
 	return orNone(b.String(), "no drafts"), nil
 }
