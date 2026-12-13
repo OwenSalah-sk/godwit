@@ -1742,6 +1742,24 @@ func TestKbdKeys(t *testing.T) {
 	}
 }
 
+// A page laid out unseen is still drawn on Linux, where GTK 4 skips a widget
+// at opacity 0 and WebKitGTK then never reports the page painted (#1112).
+func TestUnseenOpacity(t *testing.T) {
+	old := goos
+	t.Cleanup(func() { goos = old })
+
+	goos = "linux"
+	if op := unseenOpacity(); op <= 0 || op > 1.0/255 {
+		t.Errorf("linux: opacity %v, want the least GTK draws (1/255)", op)
+	}
+	for _, osName := range []string{"darwin", "windows"} {
+		goos = osName
+		if op := unseenOpacity(); op != 0 {
+			t.Errorf("%s: opacity %v, want 0", osName, op)
+		}
+	}
+}
+
 func TestFrostedMaterialAndTokens(t *testing.T) {
 	l := theme.Light()
 	var mat scrim

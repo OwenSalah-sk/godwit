@@ -99,5 +99,17 @@ func WebView(v ui.NativeWebView) ui.Element {
 // PreparingWebView lays out a live page invisibly, even under a modal: a
 // screenshot cannot render the first frame that the reader is waiting for.
 func PreparingWebView(v ui.NativeWebView) ui.Element {
-	return ShowWebView(v).Style(s.AlignSelf(s.Stretch), s.Opacity(0))
+	return ShowWebView(v).Style(s.AlignSelf(s.Stretch), s.Opacity(unseenOpacity()))
+}
+
+// unseenOpacity hides a page that must still render. GTK 4 draws no widget
+// at opacity 0, and WebKitGTK gives a page it does not draw no second
+// animation frame, so the page would never report its paint and the reader
+// would wait on it for good (#1112). On Linux the page gets the least opacity
+// GTK keeps, one step of its 8 bits: too faint to see, but drawn.
+func unseenOpacity() float32 {
+	if goos == "linux" {
+		return 1.0 / 255
+	}
+	return 0
 }
