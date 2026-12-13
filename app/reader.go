@@ -1657,7 +1657,13 @@ func (r *reader) readerHeader(p, curH func() float32) ui.Element {
 	}
 	width := bar.Size()
 	shaped := ui.NewMemo(func() title {
-		subject := live.F(func() string { return cmp.Or(r.subject, i18n.T("mail.no_subject")) })()
+		// The subject is plain reader state. Keep the cached shaping result in
+		// sync with streamed translation updates, including Typed revisions that
+		// intentionally preserve the surrounding page.
+		live.Rev()
+		subject := live.F(func() string {
+			return cmp.Or(r.translatedSubject(), r.subject, i18n.T("mail.no_subject"))
+		})()
 		barW := width.Get().Width
 		if barW <= 0 {
 			barW = r.pane.W
@@ -1715,13 +1721,14 @@ func (r *reader) readerHeader(p, curH func() float32) ui.Element {
 	}
 	type shape struct {
 		multi, moving, tags, thread bool
-		line1                       string // the collapsed split, which the pane's width moves
+		subject, line1              string
+		// line1 is the collapsed split, which the pane's width moves.
 	}
 	return bar.Children(func() {
 		r.column().Style(style.Padding(0, th.Space(3)), style.Gap(th.Space(2))).Children(func() {
 			live.On(func() shape {
 				tt := shaped.Get()
-				k := shape{multi: tt.line1 != "" && tt.rest != "", moving: p() > 0, tags: r.hasTags(), thread: len(r.msgs) > 1}
+				k := shape{multi: tt.line1 != "" && tt.rest != "", moving: p() > 0, tags: r.hasTags(), thread: len(r.msgs) > 1, subject: tt.subject}
 				if k.multi && k.moving { // expanded, the title wraps by itself: keep it, and its selection, across resizes
 					k.line1 = tt.line1
 				}

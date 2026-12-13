@@ -136,6 +136,7 @@ type Event struct {
 	Model      string // context only: the "slug/model" the run uses
 	// Translations replaces original text nodes in a reader body; markup is never generated.
 	Translations map[string]string `json:",omitempty"`
+	Subject      string            `json:",omitempty"`
 }
 
 // Request is one run. History is what it sends of a conversation (nil: a

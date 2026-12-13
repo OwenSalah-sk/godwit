@@ -96,7 +96,8 @@ func TestSystemTranslationIsNotMasked(t *testing.T) {
 	e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})
 	d := e.newDraft(t, "", "<p>Card "+card+"</p>")
 	e.accept(t, translateDraft(t, e, d, SkillOptions{TargetLanguage: "fr"}))
-	assert.Equal(t, []string{"Card " + card, "Card " + card, "Card " + card}, sys.texts)
+	// The reader's body sends the subject too, translated with it.
+	assert.Equal(t, []string{"Card " + card, "Plans", "Card " + card, "Card " + card}, sys.texts)
 }
 
 func TestSystemTranslationNotInstalled(t *testing.T) {

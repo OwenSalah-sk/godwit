@@ -41,7 +41,7 @@ func TestAICacheExpires(t *testing.T) {
 			require.NoError(t, err)
 			return rs
 		}},
-		{"whole-body translation", func(n int) string { return `{"texts":["` + []string{"旧", "新"}[n] + `"],"source":"en"}` }, func(t *testing.T, e skillEnv) any {
+		{"whole-body translation", func(n int) string { return `{"texts":["计划","` + []string{"旧", "新"}[n] + `"],"source":"en"}` }, func(t *testing.T, e skillEnv) any {
 			return e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})[1].Translations
 		}},
 	}

@@ -39,6 +39,7 @@ type aiRun struct {
 	doc               richtext.Doc // a plugin action's HTML output
 	markdown          *markdown.Options
 	translations      map[string]string
+	subject           string
 	err               error
 	running, done     bool
 	target            core.Target // what it ran on
@@ -182,6 +183,20 @@ func summaryOnOpen(st core.Settings) bool {
 // into the current reading language.
 func (r *reader) trShown(st *msgAI) bool {
 	return st.showTr && st.translation != nil && st.translation.lang == r.readingLang()
+}
+
+// translatedSubject is the subject translation of the newest message shown
+// in the header, when the translation run supplied one.
+func (r *reader) translatedSubject() string {
+	m, ok := r.last()
+	if !ok {
+		return ""
+	}
+	st := r.ai[m.ID]
+	if st == nil || !r.trShown(st) || st.translation == nil {
+		return ""
+	}
+	return st.translation.subject
 }
 
 // aiContext is the context of the session's AI work.
@@ -354,6 +369,9 @@ func (r *reader) streamOn(t core.Target, skill string) *aiRun {
 					run.text += s
 					if translations != nil {
 						run.translations = translations
+					}
+					if ev.Subject != "" {
+						run.subject = ev.Subject
 					}
 					if first {
 						live.Bump()

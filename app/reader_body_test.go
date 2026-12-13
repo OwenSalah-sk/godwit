@@ -257,7 +257,7 @@ func TestReaderBodyViewError(t *testing.T) {
 // Translation and 显示原文 keep the same HTML body page visible.
 func TestReaderTranslationKeepsView(t *testing.T) {
 	h, acc, llm := aiHarness(t, true, noAuto)
-	llm.Script(coretest.Turn{Text: []string{`{"texts":["Hallo Welt, das ist die Übersetzung des Textes."],"source":"en"}`}})
+	llm.Script(coretest.Turn{Text: []string{`{"texts":["S","Hallo Welt, das ist die Übersetzung des Textes."],"source":"en"}`}})
 	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Hi", "the original words"))
 	h.openThread(m.ThreadID)
 	v := h.seeBody(m.ID)

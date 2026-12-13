@@ -499,7 +499,7 @@ func TestPluginTranslateMasks(t *testing.T) {
 	body := Target{Kind: "message", ID: e.msg, PreserveHTML: true}
 	evs := e.run(t, "translate", body)
 	require.Equal(t, "done", evs[len(evs)-1].Kind, "%+v", evs)
-	assert.Equal(t, map[string]string{"Card " + card: "[zh-CN] Card " + card}, evs[1].Translations, "the body")
+	assert.Equal(t, map[string]string{"Plans": "[zh-CN] Plans", "Card " + card: "[zh-CN] Card " + card}, evs[1].Translations, "the body, its subject too")
 	assertMasked("the body")
 	assert.Equal(t, evs, e.run(t, "translate", body), "cached with the card")
 

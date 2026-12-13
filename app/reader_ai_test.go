@@ -331,7 +331,7 @@ func TestSummaryNewestOnly(t *testing.T) {
 
 func TestTranslationStaysWithMessage(t *testing.T) {
 	h, acc, llm := aiHarness(t, true, noAuto)
-	llm.Script(coretest.Turn{Text: []string{`{"texts":["Die übersetzten Worte der ersten Nachricht hier."],"source":"en"}`}})
+	llm.Script(coretest.Turn{Text: []string{`{"texts":["S","Die übersetzten Worte der ersten Nachricht hier."],"source":"en"}`}})
 	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Plan", "first words", coretest.MessageID("p1@x"), at(h.clock.Now(), 2)))
 	h.openThread(m.ThreadID)
 	v := h.seeBody(m.ID)
@@ -397,8 +397,8 @@ func TestSummaryOnDemand(t *testing.T) {
 
 func TestTranslationFollowsLanguageAndModel(t *testing.T) {
 	h, acc, llm := aiHarness(t, true, noAuto)
-	llm.Script(coretest.Turn{Text: []string{`{"texts":["Hallo Welt, das ist die erste Übersetzung hier."],"source":"en"}`}},
-		coretest.Turn{Text: []string{`{"texts":["こんにちは世界、これは二番目の翻訳です。ここにあります。"],"source":"en"}`}})
+	llm.Script(coretest.Turn{Text: []string{`{"texts":["S","Hallo Welt, das ist die erste Übersetzung hier."],"source":"en"}`}},
+		coretest.Turn{Text: []string{`{"texts":["S","こんにちは世界、これは二番目の翻訳です。ここにあります。"],"source":"en"}`}})
 	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Hi", "the original words"))
 	h.openThread(m.ThreadID)
 	h.seeBody(m.ID)
@@ -553,7 +553,7 @@ func TestSummaryOffWithoutModel(t *testing.T) {
 
 func TestTranslateToggle(t *testing.T) {
 	h, acc, llm := aiHarness(t, true, noAuto)
-	llm.Script(coretest.Turn{Text: []string{`{"texts":["Hallo Welt, das ist die Übersetzung des Textes."],"source":"en"}`}})
+	llm.Script(coretest.Turn{Text: []string{`{"texts":["S","Hallo Welt, das ist die Übersetzung des Textes."],"source":"en"}`}})
 	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Hi", "the original words"))
 	h.openThread(m.ThreadID)
 	v := h.seeBody(m.ID)

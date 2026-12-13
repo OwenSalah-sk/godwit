@@ -426,7 +426,7 @@ func TestShots(t *testing.T) {
 		shot(s.harness, "MainFolders")
 		*s.app.mail.accountOpen(s.work.ID) = false
 		// Translation keeps the message's body page, below the summary.
-		s.llm.Script(coretest.Turn{Text: []string{`{"texts":["你好，\n\n接着上周的通话，我整理了一份 Q4 合作的提案草稿。要点是 11 月联合发布，以及一场联合网络研讨会。\n\n能否在周五前看一下，告诉我时间安排对你们来说是否可行？\n\n祝好，Lena"],"source":"en"}`}})
+		s.llm.Script(coretest.Turn{Text: []string{`{"texts":["Q4 合作提案","你好，\n\n接着上周的通话，我整理了一份 Q4 合作的提案草稿。要点是 11 月联合发布，以及一场联合网络研讨会。\n\n能否在周五前看一下，告诉我时间安排对你们来说是否可行？\n\n祝好，Lena"],"source":"en"}`}})
 		s.click("翻译")
 		s.see("显示原文")
 		m, _ := s.app.mail.reader.last()

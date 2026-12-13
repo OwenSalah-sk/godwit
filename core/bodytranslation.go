@@ -20,6 +20,7 @@ import (
 type bodyTranslation struct {
 	Text         string
 	Translations map[string]string
+	Subject      string
 }
 
 // runBodyTranslation keeps the reader's HTML local and translates only its text.
@@ -98,7 +99,7 @@ func (s *Service) runBodyTranslation(ctx context.Context, end func(), sk skills.
 			return res, nil
 		}
 	}
-	key := cacheKey("body-translate-v1", sk.Version, members, ref, version, lang, keep)
+	key := cacheKey("body-translate-v2", sk.Version, members, ref, version, lang, keep)
 	cached, hit, err := s.cacheGet(ctx, key)
 	if err != nil {
 		return nil, err
@@ -108,6 +109,7 @@ func (s *Service) runBodyTranslation(ctx context.Context, end func(), sk skills.
 		if err := json.Unmarshal([]byte(cached), &result); err != nil {
 			return nil, err
 		}
+		result.Subject = result.Translations[m.Subject]
 	} else if err := s.gateway().Record(ctx, entry); err != nil {
 		return nil, err
 	}
@@ -127,6 +129,7 @@ func (s *Service) runBodyTranslation(ctx context.Context, end func(), sk skills.
 				}
 			}
 			if err == nil {
+				result.Subject = result.Translations[m.Subject]
 				cached, _ := json.Marshal(result)
 				s.cachePut(ctx, key, account, string(cached), "translate")
 			}
@@ -143,7 +146,7 @@ func (s *Service) runBodyTranslation(ctx context.Context, end func(), sk skills.
 			return
 		}
 		if len(result.Translations) > 0 {
-			out <- ai.Event{Kind: "text", Text: result.Text, Translations: result.Translations}
+			out <- ai.Event{Kind: "text", Text: result.Text, Translations: result.Translations, Subject: result.Subject}
 		}
 		out <- ai.Event{Kind: "done"}
 	}()
@@ -184,7 +187,12 @@ type bodyRead struct {
 func readBody(m Message) bodyRead {
 	var b strings.Builder
 	var nodes [][2]int
-	b.WriteString("Subject: " + m.Subject + "\n")
+	b.WriteString("Subject: ")
+	if strings.TrimSpace(m.Subject) != "" {
+		nodes = append(nodes, [2]int{b.Len(), b.Len() + len(m.Subject)})
+	}
+	b.WriteString(m.Subject)
+	b.WriteByte('\n')
 	line := false // a block began or ended since the last text
 	add := func(text string) {
 		if line {

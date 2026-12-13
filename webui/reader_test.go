@@ -392,7 +392,7 @@ func TestReaderTranslationMatchesSanitizedHTML(t *testing.T) {
 	f := newReaderFixture(t)
 	llm := f.e.LLM(t)
 	t.Cleanup(llm.Release)
-	llm.Script(coretest.Turn{Text: []string{`{"texts":["你好","阅读更多"],"source":"en"}`}})
+	llm.Script(coretest.Turn{Text: []string{`{"texts":["新闻","你好","阅读更多"],"source":"en"}`}})
 	m := f.deliverOne(t, coretest.Msg("bob@example.com", f.acc.Email, "News", "fallback",
 		coretest.HTML(`<p>Hello &amp; welcome&nbsp;<img src="https://images.example/logo.png" width="2" height="2"></p><a href="https://example.com?q=a&amp;b=c"><span>Read more</span></a>`)))
 	k := f.page(m.ID)
@@ -407,7 +407,7 @@ func TestReaderTranslationMatchesSanitizedHTML(t *testing.T) {
 			texts = event.Translations
 		}
 	}
-	require.Equal(t, map[string]string{"Hello & welcome\u00a0": "你好\u00a0", "Read more": "阅读更多"}, texts)
+	require.Equal(t, map[string]string{"News": "新闻", "Hello & welcome\u00a0": "你好\u00a0", "Read more": "阅读更多"}, texts)
 	f.r.Translate(m.ID, texts)
 	translated, err := f.load(k)
 	require.NoError(t, err)
