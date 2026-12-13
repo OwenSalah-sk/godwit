@@ -100,6 +100,43 @@ func (h *harness) modelService(name string) (core.ModelService, bool) {
 	return core.ModelService{}, false
 }
 
+func TestModelServiceAddIgnoresBackdrop(t *testing.T) {
+	h := withLLM(t)
+	m := h.newService()
+	h.fill("名称", "unfinished")
+	h.tt.ClickAt(ui.Point{X: 40, Y: 200})
+	h.tt.Advance(2 * theme.MotionBase)
+	if !m.open || m.form == nil || m.form.name != "unfinished" {
+		t.Fatal("clicking the backdrop discarded the add form")
+	}
+	h.tt.Key(0, ui.KeyEscape)
+	h.until("Escape closes the form", func() bool { return !m.open && m.form == nil })
+	for _, button := range []string{"取消", "关闭"} {
+		h.click("添加服务")
+		h.click(button)
+		h.until(button, func() bool { return !m.open && m.form == nil })
+	}
+}
+
+func TestModelServiceDialogStaysInPlace(t *testing.T) {
+	h := withLLM(t)
+	h.openSettings("models")
+	h.click("添加服务")
+	title := i18n.T("settings.models.dialog.add")
+	h.tt.Advance(theme.MotionBase * 2)
+	start, ok := h.tt.Find(title)
+	if !ok {
+		t.Fatal("missing add dialog")
+	}
+	live.Bump()
+	for range 6 {
+		h.tt.Frame()
+		if r, ok := h.tt.Find(title); !ok || r.Y != start.Y {
+			t.Fatalf("dialog moved on page refresh: %v -> %v", start, r)
+		}
+	}
+}
+
 func TestModelServiceCRUD(t *testing.T) {
 	h := withLLM(t)
 	test, _ := h.modelService("test")

@@ -316,6 +316,7 @@ func (p *settingsPage) Content() {
 		live.Page(func() { p.content(th) })
 	})
 	p.dialogView()
+	live.Show(func() bool { sec, _ := p.section(); return sec == "models" }, p.models.dialog)
 	v := p.addressBooks
 	// Made as it opens, and anew as its check starts or fails; closed, forgotten.
 	ui.Watch(live.F(func() bool { return v.open }), func(on, was bool) {

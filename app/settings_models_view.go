@@ -39,9 +39,6 @@ func (m *modelsView) view() {
 		m.list()
 	}
 	m.localSection()
-	if m.form != nil {
-		m.dialog()
-	}
 }
 
 // close drops the form with its dialog: its pending results are ignored.
@@ -251,28 +248,51 @@ func usageRow(label, desc string, l *line, control func()) {
 	})
 }
 
-// dialog is the add/edit form in a 640-wide dialog; closing it drops the form.
+// Keep the panel outside the page rebuilds: mounting it again replays its entrance.
 func (m *modelsView) dialog() {
-	f := m.form
-	if f == nil {
-		m.open = false
-		return
-	}
 	live.Prepare(func() { // as the fields are typed too
 		if f := m.form; f != nil {
+			if !m.open { // Escape or a click outside
+				m.close()
+				return
+			}
 			f.follow()
 			f.edited()
 		}
 	})
-	title, desc := i18n.T("settings.models.dialog.add"), i18n.T("settings.models.dialog.desc")
-	if f.id != 0 {
-		title, desc = i18n.Tf("settings.models.edit", f.name), svcProvider(f.provider)+" · "+cmp.Or(f.email, f.baseURL)
+	type header struct {
+		title, desc string
+		danger      bool
 	}
-	opts := kit.DialogOpts{Size: kit.DialogLg, Desc: desc, Danger: f.confirmDel, Close: i18n.T("common.close"), Top: true} // grows as a test reports
-	kit.Dialog(live.Sig(&m.open), title, opts, func() { m.formView(f) }, func() { m.footer(f) })
-	if !m.open { // closed by Escape or a click outside
-		m.close()
-	}
+	live.PageOn(func() header {
+		f := m.form
+		if f == nil {
+			return header{}
+		}
+		if f.id == 0 {
+			return header{i18n.T("settings.models.dialog.add"), i18n.T("settings.models.dialog.desc"), false}
+		}
+		return header{i18n.Tf("settings.models.edit", f.name), svcProvider(f.provider) + " · " + cmp.Or(f.email, f.baseURL), f.confirmDel}
+	}, func(h header) {
+		if h.title == "" {
+			return
+		}
+		opts := kit.DialogOpts{Size: kit.DialogLg, Desc: h.desc, Danger: h.danger, Close: i18n.T("common.close"), Top: true}
+		opts.KeepOnOutside = m.form.id == 0
+		kit.Dialog(live.Sig(&m.open), h.title, opts, func() {
+			live.Page(func() {
+				if m.form != nil {
+					m.formView(m.form)
+				}
+			})
+		}, func() {
+			live.On(func() *modelForm { return m.form }, func(f *modelForm) {
+				if f != nil {
+					m.footer(f)
+				}
+			})
+		})
+	})
 }
 
 func (m *modelsView) footer(f *modelForm) {
@@ -357,7 +377,7 @@ func (m *modelsView) formView(f *modelForm) {
 				return ui.Row().Children(func() { // a row, so the tabs hug their labels instead of stretching
 					kit.Tabs(live.SigChoice(&m.group), kit.TabsOpts{}, kit.TabLabels(i18n.T("settings.models.group.sub"), i18n.T("settings.models.group.api"))).OnChange(func() {
 						live.Sync()
-						defer live.Bump()                                               // the dialog made again: its form and footer for the new one
+						defer live.Bump()
 						if m.form != nil && providerGroup(m.form.provider) != m.group { // another group starts the form over on its first tile
 							m.cancelForm()
 							m.form = newForm(providerGroups[m.group][0])

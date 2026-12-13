@@ -32,6 +32,8 @@ type DialogOpts struct {
 	Size               DialogSize
 	Desc, Close        string
 	Danger, Alert, Top bool
+	// KeepOnOutside makes the backdrop absorb clicks so a form survives a stray press.
+	KeepOnOutside bool
 	// DescText is a description that changes, followed, in place of Desc.
 	DescText func() string
 	// DescStyle restyles the description, as a readout that turns Danger.
@@ -60,6 +62,9 @@ func Dialog(open *ui.Signal[bool], title string, o DialogOpts, body, footer func
 	countFrost(open)
 	ui.DialogBase(open, func(backdrop, panel ui.Element) {
 		backdrop.Style(s.Background(scrim), fade(theme.MotionBase))
+		if o.KeepOnOutside {
+			backdrop.OnClick(func() {})
+		}
 		if o.Top {
 			backdrop.Style(s.Justify(s.Start), s.Padding(theme.DialogTop, 0, 0, 0))
 		} else {

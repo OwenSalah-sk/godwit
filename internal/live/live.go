@@ -80,6 +80,16 @@ func Page(fn func()) {
 	ui.DynamicOn(shape.Get, func(uint64) { fn() })
 }
 
+// PageOn checks key on each page refresh but not while typing. Only a
+// changed key rebuilds the elements, so a dialog can keep its panel.
+func PageOn[K comparable](key func() K, fn func(K)) {
+	madeIn(ui.Current())
+	ui.DynamicOn(func() K {
+		shape.Get()
+		return key()
+	}, fn)
+}
+
 // madeIn notes c as the window bindings are made in, until what is made
 // goes: a window gone holds nothing past it.
 func madeIn(c *ui.Context) {
