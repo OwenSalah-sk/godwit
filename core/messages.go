@@ -683,7 +683,7 @@ func (s *Service) InlineImages(ctx context.Context, id int64, each func(cid stri
 		if it.Err != nil {
 			return it.Err
 		}
-		if data, err := readFile(it.Path); err == nil {
+		if data, err := os.ReadFile(it.Path); err == nil {
 			each(it.CID, gomail.Attachment{Data: data, ContentType: it.ContentType})
 		}
 	}

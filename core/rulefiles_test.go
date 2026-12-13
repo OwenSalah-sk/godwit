@@ -70,7 +70,7 @@ func TestNumberedName(t *testing.T) {
 		{"archive.tar.gz", 2, "archive.tar (2).gz"},
 		{".env", 2, ".env (2)"},
 	} {
-		assert.Equal(t, tc.want, numberedName(tc.name, tc.n), "%s #%d", tc.name, tc.n)
+		assert.Equal(t, tc.want, NumberedName(tc.name, tc.n), "%s #%d", tc.name, tc.n)
 	}
 }
 

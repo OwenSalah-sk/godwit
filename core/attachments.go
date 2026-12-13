@@ -37,8 +37,6 @@ var (
 	ErrNotOnServerYet = errors.New("message has not reached the server yet")
 )
 
-func readFile(p string) ([]byte, error) { return os.ReadFile(p) }
-
 // attRow is an attachment joined with its message's server location.
 type attRow struct {
 	info                    AttachmentInfo
