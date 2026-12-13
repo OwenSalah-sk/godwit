@@ -638,6 +638,46 @@ func TestRecreatedSameNameFolder(t *testing.T) {
 	assert.Equal(t, []string{"a@x INBOX x shown"}, e.where())
 }
 
+// Two folders that keep their ids swap names between syncs (#1087): in
+// either order the page applies, and again on a retry, with each folder
+// keeping its row and an op queued into it.
+func TestSwappedFolderNames(t *testing.T) {
+	for _, order := range [][2]string{{"one", "two"}, {"two", "one"}} {
+		t.Run(order[0]+" first", func(t *testing.T) {
+			e := newEnv(t)
+			r := raw("a@x")
+			first := backend.Page{Changes: []backend.Change{
+				backend.FolderUpdated{Folder: backend.Folder{Ref: "f0", Name: "INBOX"}},
+				backend.FolderUpdated{Folder: backend.Folder{Ref: "one", Name: "Work"}},
+				backend.FolderUpdated{Folder: backend.Folder{Ref: "two", Name: "Archive"}},
+				backend.MessageAppeared{Location: backend.Location{Folder: "one", Ref: "x"}, Backfill: true,
+					Content: &backend.Content{Size: int64(len(r)), Date: time.Now(), Raw: r}},
+			}}
+			to := map[string]string{"one": "Archive", "two": "Work"}
+			swap := backend.Page{Changes: []backend.Change{
+				backend.FolderUpdated{Folder: backend.Folder{Ref: backend.FolderRef(order[0]), Name: to[order[0]]}},
+				backend.FolderUpdated{Folder: backend.Folder{Ref: backend.FolderRef(order[1]), Name: to[order[1]]}},
+			}}
+			pages := []backend.Page{first, swap, swap}
+			e.fake.OnSync = func(_ backend.SyncRequest, commit func(backend.Page) error) (bool, error) {
+				p := pages[0]
+				pages = pages[1:]
+				return false, commit(p)
+			}
+			e.sync()
+			one, two := e.folder("Work"), e.folder("Archive")
+			op := e.queueMove("a@x", "Work", "Archive")
+
+			e.sync()
+			e.sync()
+			assert.Equal(t, one, e.folder("Archive"))
+			assert.Equal(t, two, e.folder("Work"))
+			assert.Equal(t, []string{"a@x Archive x hidden", "a@x Work - shown"}, e.where(), "the local move follows folder two")
+			assert.Equal(t, [][]any{{two}}, e.rows("SELECT dst_folder_id FROM ops WHERE id = ?", op))
+		})
+	}
+}
+
 // New mail in INBOX is logged and published as soon as INBOX commits, before
 // later folders finish, and is not duplicated if a later folder succeeds or fails.
 func TestInboxArrivalPublishesBeforeOtherFoldersFinish(t *testing.T) {

@@ -99,6 +99,15 @@ func (s *syncRun) applyFolders(ctx context.Context, updated []backend.Folder, go
 			// With the folders go their locations; a message the server then holds nowhere is orphaned.
 			sqlite.Statement{SQL: "DELETE FROM folders WHERE " + stale, Args: staleArgs})
 	}
+	// A stored folder renamed in this batch first lets go of its old name, so
+	// that names swapped between folders (#1087) do not collide midway; the
+	// stand-in, unique by id, holds only inside the transaction.
+	for _, f := range updated {
+		stmts = append(stmts, sqlite.Statement{
+			SQL:  "UPDATE folders SET name = char(0) || 'renaming ' || id WHERE account_id = ? AND server_ref = ? AND name <> ?",
+			Args: []any{accountID, string(f.Ref), f.Name},
+		})
+	}
 	// After the deletes: a folder recreated under a gone one's name takes a new row (#860).
 	for _, f := range updated {
 		stmts = append(stmts, sqlite.Statement{
