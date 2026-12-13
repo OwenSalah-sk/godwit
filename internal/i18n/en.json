@@ -1092,6 +1092,8 @@
   },
   "reader_save": "Save email",
   "reader_save_as": "Save as…",
+  "reader_save_too_large": "The original email is over the size limit, so nothing was saved.",
+  "reader_save_unavailable": "Couldn't get the original email, so nothing was saved: {arg1}",
   "reader_attachments_select_all": "Select all",
   "reader_attachments_select_item": "Select {arg1}",
   "@reader_attachments_select_item": {

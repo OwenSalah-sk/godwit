@@ -584,6 +584,8 @@
   "reader_program_reply_open": "Открыть",
   "reader_save": "Сохранить письмо",
   "reader_save_as": "Сохранить как…",
+  "reader_save_too_large": "Исходное письмо превышает ограничение размера, поэтому ничего не сохранено.",
+  "reader_save_unavailable": "Не удалось получить исходное письмо, поэтому ничего не сохранено: {arg1}",
   "reader_attachments_select_all": "Выбрать все",
   "reader_attachments_select_item": "Выбрать {arg1}",
   "reader_attachments_downloading": "Загрузка {arg1}",

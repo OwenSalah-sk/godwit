@@ -2666,3 +2666,77 @@ func TestReaderAgents(t *testing.T) {
 		})
 	}
 }
+
+// rawFails fails every read of a message's original with err.
+type rawFails struct {
+	Service
+	err error
+}
+
+func (s rawFails) RawMessageFile(context.Context, int64) (string, error) { return "", s.err }
+
+// TestReaderSaveMailNeedsOriginal: saving keeps the plain-text body and the
+// attachments, and when the original can't be read it saves nothing, keeps
+// the chosen file and says so instead of "saved" (#1085).
+func TestReaderSaveMailNeedsOriginal(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	acc := accs[0]
+	pdf := []byte("%PDF-1.4 save-original-test")
+	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Plain With PDF", "Plain body kept",
+		coretest.Attachment("report.pdf", "application/pdf", pdf)))
+	h.openThread(m.ThreadID)
+	h.seeBody(m.ID)
+	tmp := t.TempDir()
+	save := func(path string) {
+		t.Helper()
+		h.plat.mu.Lock()
+		h.plat.savePath = path
+		h.plat.calls = nil
+		h.plat.mu.Unlock()
+		h.tt.Key(ui.Cmd, ui.KeyS)
+		h.drain()
+	}
+
+	// The original, whole: its body and its attachment.
+	ok := filepath.Join(tmp, "ok.eml")
+	save(ok)
+	h.until("mail saved to disk", func() bool { data, err := os.ReadFile(ok); return err == nil && len(data) > 0 })
+	h.see(i18n.T("reader.saved"))
+	data, _ := os.ReadFile(ok)
+	for _, want := range []string{base64.StdEncoding.EncodeToString([]byte("Plain body kept")), "report.pdf", base64.StdEncoding.EncodeToString(pdf)} {
+		if !bytes.Contains(data, []byte(want)) {
+			t.Errorf("saved .eml lacks %q:\n%s", want, data)
+		}
+	}
+	h.app.toasts = nil
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"too large", core.ErrTooLarge, i18n.T("reader.save_too_large")},
+		{"offline", errors.New("dial tcp: connection refused"), i18n.Tf("reader.save_unavailable", "dial tcp: connection refused")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := h.app.svc
+			h.app.svc = rawFails{svc, tc.err}
+			defer func() { h.app.svc = svc }()
+			dst := filepath.Join(tmp, "existing.eml")
+			if err := os.WriteFile(dst, []byte("earlier backup"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			save(dst)
+			h.see(tc.want)
+			for _, toast := range h.app.toasts {
+				if toast.Title == i18n.T("reader.saved") {
+					t.Error("a failed read of the original toasted reader.saved")
+				}
+			}
+			if got, _ := os.ReadFile(dst); string(got) != "earlier backup" {
+				t.Errorf("the chosen file was overwritten: %q", got)
+			}
+			h.app.toasts = nil
+		})
+	}
+}

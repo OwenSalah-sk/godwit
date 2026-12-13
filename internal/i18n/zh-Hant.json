@@ -584,6 +584,8 @@
   "reader_program_reply_open": "查看",
   "reader_save": "儲存郵件",
   "reader_save_as": "另存新檔…",
+  "reader_save_too_large": "郵件原件超過大小上限，未儲存。",
+  "reader_save_unavailable": "無法取得郵件原件，未儲存：{arg1}",
   "reader_attachments_select_all": "全選",
   "reader_attachments_select_item": "選取 {arg1}",
   "reader_attachments_downloading": "正在下載 {arg1}",

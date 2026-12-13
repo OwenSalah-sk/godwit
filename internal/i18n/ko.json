@@ -584,6 +584,8 @@
   "reader_program_reply_open": "보기",
   "reader_save": "이메일 저장",
   "reader_save_as": "다른 이름으로 저장…",
+  "reader_save_too_large": "원본 메일이 크기 제한을 초과하여 저장하지 않았습니다.",
+  "reader_save_unavailable": "원본 메일을 가져올 수 없어 저장하지 않았습니다: {arg1}",
   "reader_attachments_select_all": "전체 선택",
   "reader_attachments_select_item": "{arg1} 선택",
   "reader_attachments_downloading": "{arg1} 다운로드 중",

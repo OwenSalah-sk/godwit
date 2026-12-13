@@ -584,6 +584,8 @@
   "reader_program_reply_open": "表示",
   "reader_save": "メールを保存",
   "reader_save_as": "名前を付けて保存…",
+  "reader_save_too_large": "元のメールがサイズ上限を超えているため、保存しませんでした。",
+  "reader_save_unavailable": "元のメールを取得できないため、保存しませんでした：{arg1}",
   "reader_attachments_select_all": "すべて選択",
   "reader_attachments_select_item": "{arg1} を選択",
   "reader_attachments_downloading": "{arg1} をダウンロード中",

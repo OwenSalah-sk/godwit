@@ -584,6 +584,8 @@
   "reader_program_reply_open": "Görüntüle",
   "reader_save": "E-postayı kaydet",
   "reader_save_as": "Farklı kaydet…",
+  "reader_save_too_large": "Orijinal e-posta boyut sınırını aşıyor, bu yüzden hiçbir şey kaydedilmedi.",
+  "reader_save_unavailable": "Orijinal e-posta alınamadı, bu yüzden hiçbir şey kaydedilmedi: {arg1}",
   "reader_attachments_select_all": "Tümünü seç",
   "reader_attachments_select_item": "{arg1} öğesini seç",
   "reader_attachments_downloading": "{arg1} indiriliyor",

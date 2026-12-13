@@ -584,6 +584,8 @@
   "reader_program_reply_open": "Xem",
   "reader_save": "Lưu email",
   "reader_save_as": "Lưu thành…",
+  "reader_save_too_large": "Email gốc vượt quá giới hạn kích thước nên chưa lưu gì.",
+  "reader_save_unavailable": "Không lấy được email gốc nên chưa lưu gì: {arg1}",
   "reader_attachments_select_all": "Chọn tất cả",
   "reader_attachments_select_item": "Chọn {arg1}",
   "reader_attachments_downloading": "Đang tải {arg1}",

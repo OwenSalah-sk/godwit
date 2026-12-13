@@ -1347,17 +1347,12 @@ func (r *reader) saveMail() {
 		if err != nil || dst == "" {
 			return err
 		}
+		// Only the original is a faithful copy. A rebuild from what is stored
+		// would lose a plain-text body and every attachment (#1085), so a
+		// failed read saves nothing and leaves dst as it was.
 		raw, err := rawMessage(ctx, a.svc, m.ID)
 		if err != nil {
-			// Offline: a simplified copy built from what is stored, its HTML
-			// body only (attachments are dropped). Build encodes the headers.
-			html, herr := a.svc.StoredHTML(ctx, m.ID)
-			if herr != nil {
-				return err
-			}
-			if raw, _, err = gomail.Build(gomail.Outgoing{From: m.From, To: m.To, Cc: m.Cc, Subject: m.Subject, HTML: html}, m.Date); err != nil {
-				return err
-			}
+			return &saveMailError{err}
 		}
 		if err := os.WriteFile(dst, raw, 0o644); err != nil {
 			return err
@@ -1365,12 +1360,35 @@ func (r *reader) saveMail() {
 		saved = true
 		return nil
 	}, func(err error) {
-		if err != nil {
+		var se *saveMailError
+		switch {
+		case errors.As(err, &se):
+			a.toastAs(kit.ToastError, se.message())
+		case err != nil:
 			a.toastErr(err)
-		} else if saved {
+		case saved:
 			a.toast(i18n.T("reader.saved"))
 		}
 	})
+}
+
+// saveMailError is saveMail failing to read the message's original, so it
+// saved nothing.
+type saveMailError struct{ err error }
+
+func (e *saveMailError) Error() string { return "read original message: " + e.err.Error() }
+func (e *saveMailError) Unwrap() error { return e.err }
+
+// message says that nothing was saved, and why.
+func (e *saveMailError) message() string {
+	if errors.Is(e.err, core.ErrTooLarge) {
+		return i18n.T("reader.save_too_large")
+	}
+	why := e.err.Error()
+	if !reportable(e.err) {
+		why = humanize(e.err)
+	}
+	return i18n.Tf("reader.save_unavailable", why)
 }
 
 // printMail prints the target message's body page.

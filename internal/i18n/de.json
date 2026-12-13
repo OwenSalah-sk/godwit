@@ -589,6 +589,8 @@
   "reader_program_reply_open": "Ansehen",
   "reader_save": "E-Mail speichern",
   "reader_save_as": "Speichern unter…",
+  "reader_save_too_large": "Die Original-E-Mail überschreitet die Größenbegrenzung, daher wurde nichts gespeichert.",
+  "reader_save_unavailable": "Die Original-E-Mail konnte nicht abgerufen werden, daher wurde nichts gespeichert: {arg1}",
   "reader_attachments_select_all": "Alle auswählen",
   "reader_attachments_select_item": "{arg1} auswählen",
   "reader_attachments_downloading": "{arg1} wird geladen",

@@ -584,6 +584,8 @@
   "reader_program_reply_open": "Vedi",
   "reader_save": "Salva email",
   "reader_save_as": "Salva con nome…",
+  "reader_save_too_large": "L’email originale supera il limite di dimensione, quindi non è stato salvato nulla.",
+  "reader_save_unavailable": "Impossibile ottenere l’email originale, quindi non è stato salvato nulla: {arg1}",
   "reader_attachments_select_all": "Seleziona tutto",
   "reader_attachments_select_item": "Seleziona {arg1}",
   "reader_attachments_downloading": "Download di {arg1} in corso",

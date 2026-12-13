@@ -589,6 +589,8 @@
   "reader_program_reply_open": "Pokaż",
   "reader_save": "Zapisz e-mail",
   "reader_save_as": "Zapisz jako…",
+  "reader_save_too_large": "Oryginalna wiadomość przekracza limit rozmiaru, więc nic nie zapisano.",
+  "reader_save_unavailable": "Nie udało się pobrać oryginalnej wiadomości, więc nic nie zapisano: {arg1}",
   "reader_attachments_select_all": "Zaznacz wszystko",
   "reader_attachments_select_item": "Zaznacz: {arg1}",
   "reader_attachments_downloading": "Pobieranie {arg1}",

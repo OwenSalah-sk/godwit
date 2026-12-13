@@ -584,6 +584,8 @@
   "reader_program_reply_open": "Bekijken",
   "reader_save": "E-mail opslaan",
   "reader_save_as": "Opslaan als…",
+  "reader_save_too_large": "De oorspronkelijke e-mail is groter dan de limiet, dus er is niets opgeslagen.",
+  "reader_save_unavailable": "De oorspronkelijke e-mail kon niet worden opgehaald, dus er is niets opgeslagen: {arg1}",
   "reader_attachments_select_all": "Alles selecteren",
   "reader_attachments_select_item": "{arg1} selecteren",
   "reader_attachments_downloading": "{arg1} wordt gedownload",
