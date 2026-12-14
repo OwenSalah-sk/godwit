@@ -239,6 +239,35 @@ func TestStaleSocket(t *testing.T) {
 	}
 }
 
+// TestListenWhileTokenIsRead starts a server while a leftover ui-token is
+// held open for reading, as an interface polling for its backend does
+// (connectBackend reads ui-token every 50 ms). On Windows that handle refused
+// the token's replacing rename ("Access is denied", #1118), which failed the
+// backend's start; the handle is gone within moments, so Listen waits it out.
+func TestListenWhileTokenIsRead(t *testing.T) {
+	dir := shortDir(t)
+	tokenPath := filepath.Join(dir, rpc.UITokenName)
+	if err := os.WriteFile(tokenPath, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(tokenPath) // no FILE_SHARE_DELETE on Windows, like os.ReadFile
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := time.AfterFunc(300*time.Millisecond, func() { f.Close() })
+	defer released.Stop()
+	defer f.Close()
+	startServer(t, dir, rpc.ServerOptions{})
+	if b, _ := os.ReadFile(tokenPath); string(b) == "old" {
+		t.Fatal("ui-token was not replaced")
+	}
+	c, err := rpc.Dial(dir, rpc.RoleUI, "t", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+}
+
 func TestLongSocketPath(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no sun_path limit to check")
