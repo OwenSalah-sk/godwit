@@ -57,6 +57,11 @@ type MailNotifierDeps struct {
 	Language   func() string
 	Post       func(func())
 	Logf       func(format string, args ...any)
+	// Gather shows a batch of several new messages of one account as one
+	// notification that opens its inbox. Windows hangs every notification
+	// on a notification-area icon of its own while Godwit's is busy, so one
+	// per message fills the taskbar with copies of Godwit's icon (#1058).
+	Gather bool
 }
 
 // MailNotifier batches newly received mail per account and decides what to
@@ -72,6 +77,7 @@ type MailNotifier struct {
 	lang         func() string
 	post         func(func())
 	logf         func(format string, args ...any)
+	gather       bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -95,6 +101,7 @@ func NewMailNotifier(d MailNotifierDeps) *MailNotifier {
 		lang:         d.Language,
 		post:         d.Post,
 		logf:         d.Logf,
+		gather:       d.Gather,
 		ctx:          ctx,
 		cancel:       cancel,
 	}
@@ -226,10 +233,24 @@ func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals
 		}
 	}
 	texts := i18n.In(i18n.Match(cmp.Or(st.UILanguage, n.lang())))
-	for _, m := range msgs {
-		if n.claimAlert != nil && !n.claimAlert(m.ID) {
-			continue
+	if n.claimAlert != nil {
+		msgs = slices.DeleteFunc(msgs, func(m core.MessageSummary) bool { return !n.claimAlert(m.ID) })
+	}
+	if n.gather && len(msgs) > 1 {
+		note := Notification{ID: "account:" + strconv.FormatInt(acc, 10), Title: "Godwit", Body: texts.NotifyNewMails(len(msgs))}
+		if err := n.sink.Notify(note); err != nil {
+			if n.releaseAlert != nil {
+				for _, m := range msgs {
+					n.releaseAlert(m.ID)
+				}
+			}
+			if ctx.Err() == nil {
+				n.logf("notify: account %d: %v", acc, err)
+			}
 		}
+		return
+	}
+	for _, m := range msgs {
 		note := Notification{ID: "message:" + strconv.FormatInt(m.ID, 10), MessageID: m.ID, Title: "Godwit", Body: texts.NotifyNewMail()}
 		if st.NotifyPreview {
 			note.Title, note.Subtitle, note.Body = displayName(m.From), m.Subject, m.Snippet

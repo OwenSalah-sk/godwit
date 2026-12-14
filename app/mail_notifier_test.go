@@ -718,3 +718,62 @@ func TestMailNotifierOverUISocket(t *testing.T) {
 		t.Fatalf("notes after all UI gone = %+v", notes)
 	}
 }
+
+// With Gather (the Windows backend), a batch of several new messages of one
+// account is one notification that opens the account's inbox, not one per
+// message, each of which Windows hangs on a tray icon of its own (#1058). A
+// batch of one keeps its message's notification.
+func TestMailNotifierGathersBatchOnOneNotification(t *testing.T) {
+	a := core.MessageSummary{ID: 42, ThreadID: 10, FolderID: 1, From: "Ada <ada@example.com>", Subject: "A"}
+	b := core.MessageSummary{ID: 43, ThreadID: 11, FolderID: 1, From: "Bob <bob@example.com>", Subject: "B"}
+	c := core.MessageSummary{ID: 44, ThreadID: 12, FolderID: 1, From: "Cy <cy@example.com>", Subject: "C"}
+	svc := &stubNotifierSvc{
+		folders: []core.Folder{{ID: 1, Role: "inbox"}},
+		threads: map[int64]core.Thread{
+			10: {ID: 10, Messages: []core.MessageSummary{a}},
+			11: {ID: 11, Messages: []core.MessageSummary{b}},
+			12: {ID: 12, Messages: []core.MessageSummary{c}},
+		},
+		settings: core.Settings{NotifyNewMail: true, NotifyPreview: true, UILanguage: "en"},
+	}
+	sink := &fakeNotifySink{supported: true}
+	clock := newFakeClock()
+	var claimed []int64
+	n := NewMailNotifier(MailNotifierDeps{
+		Svc:        svc,
+		Sink:       sink,
+		Clock:      clock,
+		Gather:     true,
+		ClaimAlert: func(id int64) bool { claimed = append(claimed, id); return true },
+	})
+	defer n.Close()
+
+	wait := func(count int) []Notification {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for len(sink.Notes()) < count {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %d notifications, have %+v", count, sink.Notes())
+			}
+			time.Sleep(time.Millisecond)
+		}
+		return sink.Notes()
+	}
+
+	n.HandleEvent(events.Event{Type: events.MessageReceived, AccountID: 7, MessageIDs: []int64{42, 43}, ThreadIDs: []int64{10, 11}})
+	clock.advance(NotifyWait)
+	notes := wait(1)
+	if len(notes) != 1 || notes[0].ID != "account:7" || notes[0].MessageID != 0 || notes[0].Body != "2 new messages" {
+		t.Fatalf("notes = %+v, want one account:7 notification for 2 new messages", notes)
+	}
+	if !slices.Equal(claimed, []int64{42, 43}) {
+		t.Fatalf("claimed = %v, want both messages claimed", claimed)
+	}
+
+	n.HandleEvent(events.Event{Type: events.MessageReceived, AccountID: 7, MessageIDs: []int64{44}, ThreadIDs: []int64{12}})
+	clock.advance(NotifyWait)
+	notes = wait(2)
+	if len(notes) != 2 || notes[1].ID != "message:44" || notes[1].Subtitle != "C" {
+		t.Fatalf("notes = %+v, want message:44 alone for a batch of one", notes)
+	}
+}

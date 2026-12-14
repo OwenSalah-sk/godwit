@@ -405,6 +405,7 @@ func startHeadlessServer(ctx context.Context, dataDir string, stderr io.Writer, 
 		Language:   func() string { return lang },
 		Post:       post,
 		Logf:       logWarn,
+		Gather:     runtime.GOOS == "windows",
 	})
 	ch, unsub := svc.Subscribe()
 	if tray != nil {
