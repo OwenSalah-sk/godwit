@@ -24,7 +24,7 @@
     "ai": "7.0.188",
     "class-variance-authority": "0.7.1",
     "cn": "0.5.2",
-    "mygo-runtime": "0.11.1",
+    "mygo-runtime": "1.0.0-beta.13",
     "next-themes": "0.4.6",
     "platejs": "53.5.7",
     "react": "19.3.1",

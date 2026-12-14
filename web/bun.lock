@@ -16,7 +16,7 @@
         "ai": "7.0.188",
         "class-variance-authority": "0.7.1",
         "cn": "0.5.2",
-        "mygo-runtime": "0.11.1",
+        "mygo-runtime": "1.0.0-beta.13",
         "next-themes": "0.4.6",
         "platejs": "53.5.7",
         "react": "19.3.1",
@@ -838,7 +838,7 @@
 
     "mutative": ["mutative@1.1.0", "", {}, "sha512-2PJADREjOusk3iJkD3rXV2YjAxTuaLxdfqtqTEt6vcY07LtEBR1seHuBHXWEIuscqRDGvbauYPs+A4Rj/KTczQ=="],
 
-    "mygo-runtime": ["mygo-runtime@0.11.1", "", {}, "sha512-gIiMYrGPgbC/3kofFGPjQooDazAbZrUMBckxUXCl5kAGOkm1lRtmQoGEa5R94z9fqsjUEXzNb/Ldm9GRoGYoBw=="],
+    "mygo-runtime": ["mygo-runtime@1.0.0-beta.13", "", {}, "sha512-QQ23QL4wyk6NLhcjoG5VFWVSyFYHgSav51FNQo2fkOnPppCZvX51VCN6KDZDl9nMe3sMad5JU6d/CUUOxJ7IBQ=="],
 
     "nanoid": ["nanoid@3.3.20", "", { "bin": { "nanoid": "bin/nanoid.cjs" } }, "sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ=="],
 
