@@ -1,6 +1,6 @@
 module github.com/godwit-email/godwit
 
-go 1.27.4
+go 1.27.5
 
 require (
 	git.sr.ht/~rockorager/go-jmap v0.5.3
