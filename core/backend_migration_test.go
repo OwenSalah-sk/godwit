@@ -72,6 +72,8 @@ var toPreBackendSchema = []string{
 	`DROP TABLE summary_checks`,
 	`ALTER TABLE draft_attachments DROP COLUMN cid`,
 	`DROP TABLE mcp_scope`,
+	`DROP INDEX ops_pending_flags`,
+	`ALTER TABLE folders DROP COLUMN snapshot_needed`,
 	`ALTER TABLE accounts DROP COLUMN imap_poll_minutes`,
 	`DROP TABLE apple_relay_drafts`,
 	`DROP TABLE apple_relay_mail`,

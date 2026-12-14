@@ -113,7 +113,7 @@ func (r *Receiver) Apply(ctx context.Context, op backend.Op) (_ backend.Result, 
 			res, err = move(c, op)
 		}
 		if v, _ := Decode(string(res.Ref)); err == nil && res.Ref != "" && op.Cursor != "" {
-			if want, _ := Decode(string(op.Cursor)); v != want {
+			if want := decodeFolderCursor(string(op.Cursor)).validity; v != want {
 				res = backend.Result{Outcome: backend.Unlocated}
 			}
 		}
@@ -218,15 +218,51 @@ func storeFlags(c *imapclient.Client, uid imap.UID, op imap.StoreFlagsOp, flags 
 	return c.Store(imap.UIDSetNum(uid), &imap.StoreFlags{Op: op, Silent: true, Flags: flags}, nil).Close()
 }
 
+// flagsPermanent reports whether sel.PermanentFlags guarantees that every flag
+// in flags can be stored permanently (RFC 3501 §7.1, RFC 9051 §7.1). System
+// flags must appear explicitly; \* permits creating new keywords (not already
+// advertised in sel.Flags), whereas an existing keyword listed in sel.Flags
+// without appearing in sel.PermanentFlags is non-permanent. A server that sends
+// no PERMANENTFLAGS lets the client assume every flag is permanent; go-imap
+// parses an explicit empty "PERMANENTFLAGS ()" to the same nil slice, so that
+// rare reply is read as the RFC default too. A read-only mailbox keeps nothing.
+func flagsPermanent(sel *imap.SelectData, flags []imap.Flag) bool {
+	if len(flags) == 0 {
+		return true
+	}
+	if sel.ReadOnly {
+		return false
+	}
+	if len(sel.PermanentFlags) == 0 {
+		return true
+	}
+	hasWildcard := slices.Contains(sel.PermanentFlags, imap.FlagWildcard)
+	for _, want := range flags {
+		if slices.ContainsFunc(sel.PermanentFlags, func(p imap.Flag) bool {
+			return strings.EqualFold(string(p), string(want))
+		}) {
+			continue
+		}
+		if hasWildcard && !strings.HasPrefix(string(want), `\`) && !slices.ContainsFunc(sel.Flags, func(f imap.Flag) bool {
+			return strings.EqualFold(string(f), string(want))
+		}) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func setFlags(c *imapclient.Client, op backend.SetFlags) (backend.Result, error) {
-	uid, err := selectAt(c, op.At)
+	uid, sel, err := selectAtData(c, op.At)
 	if err != nil {
 		return backend.Result{}, err
 	}
-	if err := storeFlags(c, uid, imap.StoreFlagsAdd, imapFlags(op.Add)); err != nil {
+	add, remove := imapFlags(op.Add), imapFlags(op.Remove)
+	if err := storeFlags(c, uid, imap.StoreFlagsAdd, add); err != nil {
 		return backend.Result{}, err
 	}
-	if err := storeFlags(c, uid, imap.StoreFlagsDel, imapFlags(op.Remove)); err != nil {
+	if err := storeFlags(c, uid, imap.StoreFlagsDel, remove); err != nil {
 		return backend.Result{}, err
 	}
 	if c.Caps().Has(GmailFeature) { // a silent STORE to a label another client removed matches nothing
@@ -238,7 +274,11 @@ func setFlags(c *imapclient.Client, op backend.SetFlags) (backend.Result, error)
 			return backend.Result{}, fmt.Errorf("%w: the message left folder %q", backend.ErrNotFound, op.At.Folder)
 		}
 	}
-	return done, nil
+	res := done
+	if !flagsPermanent(sel, add) || !flagsPermanent(sel, remove) {
+		res.Reconcile = true
+	}
+	return res, nil
 }
 
 // move moves the message with MOVE, else COPY, STORE \Deleted and UID

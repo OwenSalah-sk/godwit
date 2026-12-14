@@ -26,14 +26,21 @@ type folder struct {
 	role           backend.Role
 	cursor         backend.Cursor
 	validity, last uint32
+	modseq         uint64
+	uidnext, count uint32
 	synced         bool
 	filled         time.Time
+	snapshotNeeded bool
+	status         *imap.StatusData // from LIST-STATUS when supported
 }
 
 func newFolder(name string, role backend.Role, st backend.FolderState) *folder {
-	f := &folder{name: name, role: role, cursor: st.Cursor, synced: st.Synced, filled: st.Filled}
-	f.validity, f.last = Decode(string(st.Cursor))
-	return f
+	c := decodeFolderCursor(string(st.Cursor))
+	return &folder{
+		name: name, role: role, cursor: st.Cursor,
+		validity: c.validity, last: c.last, modseq: c.modseq, uidnext: c.uidnext, count: c.count,
+		synced: st.Synced, filled: st.Filled, snapshotNeeded: st.SnapshotNeeded,
+	}
 }
 
 func (f *folder) fref() backend.FolderRef { return backend.FolderRef(f.name) }
@@ -43,19 +50,28 @@ func (f *folder) ref(uid uint32) backend.MessageRef {
 }
 
 func (f *folder) state() backend.FolderState {
-	return backend.FolderState{Cursor: backend.Cursor(Encode(f.validity, f.last)), Synced: f.synced, Filled: f.filled}
+	return backend.FolderState{
+		Cursor: backend.Cursor(encodeFolderCursor(folderCursor{
+			validity: f.validity, last: f.last, modseq: f.modseq, uidnext: f.uidnext, count: f.count,
+		})),
+		Synced:         f.synced,
+		Filled:         f.filled,
+		SnapshotNeeded: f.snapshotNeeded,
+	}
 }
 
 // syncer is one Sync call.
 type syncer struct {
-	c       *imapclient.Client
-	req     backend.SyncRequest
-	commit  func(backend.Page) error
-	gmail   bool
-	section *imap.FetchItemBodySection
-	page    int
-	budget  int // range backfill pages left this round
-	more    bool
+	c          *imapclient.Client
+	req        backend.SyncRequest
+	commit     func(backend.Page) error
+	gmail      bool
+	condstore  bool
+	listStatus bool
+	section    *imap.FetchItemBodySection
+	page       int
+	budget     int // range backfill pages left this round
+	more       bool
 }
 
 // heldLocal is a sync's backend.Local, each call local work for its watchdog.
@@ -85,8 +101,11 @@ func (l heldLocal) Lost(ctx context.Context) ([]string, error) {
 }
 
 // Sync runs one sync round: the folder list, then each folder's new mail,
-// backfill and flags snapshot (RoleInbox first on non-Gmail accounts, then the
-// rest in LIST order). A folder the server refuses is
+// backfill and flags reconciliation (RoleInbox first on non-Gmail accounts,
+// then the rest in LIST order). When the server advertises CONDSTORE,
+// unchanged folders are skipped via LIST-STATUS or STATUS and flag-only
+// changes use CHANGEDSINCE instead of a full FolderSnapshot (unless
+// FolderState.SnapshotNeeded requests one). A folder the server refuses is
 // skipped, so it cannot hold back the others' arrivals round after round; its
 // refusal comes back as a backend.FolderError, and a broken connection still
 // stops the round.
@@ -101,8 +120,15 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 	if req.Local != nil {
 		req.Local = heldLocal{req.Local, wd}
 	}
-	s := &syncer{c: c, req: req, commit: func(p backend.Page) error { defer wd.hold()(); return commit(p) }, gmail: c.Caps().Has(GmailFeature), page: cmp.Or(req.PageSize, pageSize), budget: math.MaxInt,
-		section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, HeaderFields: req.HeaderFields, Peek: true}}
+	caps := c.Caps()
+	s := &syncer{
+		c: c, req: req, commit: func(p backend.Page) error { defer wd.hold()(); return commit(p) },
+		gmail:      caps.Has(GmailFeature),
+		condstore:  caps.Has(imap.CapCondStore),
+		listStatus: caps.Has(imap.CapListStatus) || caps.Has(imap.CapIMAP4rev2),
+		page:       cmp.Or(req.PageSize, pageSize), budget: math.MaxInt,
+		section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, HeaderFields: req.HeaderFields, Peek: true},
+	}
 	if req.Pages > 0 {
 		s.budget = req.Pages
 	}
@@ -125,6 +151,17 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 			folders = append(folders, newFolder(string(ref), role, req.Folders[ref]))
 		}
 	} else {
+		// If an earlier Apply left a mailbox selected on this connection, unselect
+		// it before LIST-STATUS / STATUS so every folder gets fresh status data
+		// (RFC 3501 §6.3.10, RFC 5819 §4).
+		if s.condstore && req.Only == nil && c.Mailbox() != nil && (caps.Has(imap.CapUnselect) || caps.Has(imap.CapIMAP4rev2)) {
+			if err := c.Unselect().Wait(); err != nil {
+				var no *imap.Error
+				if !errors.As(err, &no) || ctx.Err() != nil {
+					return false, err
+				}
+			}
+		}
 		folders, err = s.folders(ctx)
 		if err != nil {
 			return false, err
@@ -186,9 +223,58 @@ func allKnown(only []backend.FolderRef, known map[backend.FolderRef]backend.Fold
 // folders reports the server's selectable folders and those gone, in one
 // page, and returns them in LIST order. An empty LIST reports nothing.
 func (s *syncer) folders(ctx context.Context) ([]*folder, error) {
-	list, err := s.c.List("", "*", nil).Collect()
+	var opts *imap.ListOptions
+	if s.condstore && s.listStatus && s.req.Only == nil {
+		opts = &imap.ListOptions{ReturnStatus: statusItems()}
+	}
+	list, err := s.c.List("", "*", opts).Collect()
+	if err != nil && opts != nil {
+		var no *imap.Error
+		if errors.As(err, &no) && ctx.Err() == nil {
+			s.listStatus = false
+			opts = nil
+			list, err = s.c.List("", "*", nil).Collect()
+		}
+	}
 	if err != nil {
 		return nil, err
+	}
+	// RFC 5819 §2 requires servers to mark a LIST-STATUS item \NoSelect when
+	// its STATUS fails (e.g. temporary ACL/permission loss). Confirm with a
+	// plain LIST before treating any previously known folder as gone so a
+	// temporary refusal stays a FolderError instead of deleting cached mail.
+	if opts != nil && len(s.req.Folders) > 0 {
+		seen := make(map[backend.FolderRef]bool, len(list))
+		for _, d := range list {
+			if Selectable(d) {
+				seen[backend.FolderRef(d.Mailbox)] = true
+			}
+		}
+		needConfirm := false
+		for ref := range s.req.Folders {
+			if !seen[ref] {
+				needConfirm = true
+				break
+			}
+		}
+		if needConfirm {
+			plain, err := s.c.List("", "*", nil).Collect()
+			if err != nil {
+				return nil, err
+			}
+			statuses := make(map[string]*imap.StatusData, len(list))
+			for _, d := range list {
+				if Selectable(d) && d.Status != nil {
+					statuses[d.Mailbox] = d.Status
+				}
+			}
+			for _, d := range plain {
+				if st := statuses[d.Mailbox]; st != nil {
+					d.Status = st
+				}
+			}
+			list = plain
+		}
 	}
 	var page backend.Page
 	var out []*folder
@@ -201,7 +287,9 @@ func (s *syncer) folders(ctx context.Context) ([]*folder, error) {
 		f := folderOf(d, rs[i])
 		listed[f.Ref] = true
 		page.Changes = append(page.Changes, backend.FolderUpdated{Folder: f})
-		out = append(out, newFolder(d.Mailbox, rs[i], s.req.Folders[f.Ref]))
+		nf := newFolder(d.Mailbox, rs[i], s.req.Folders[f.Ref])
+		nf.status = d.Status
+		out = append(out, nf)
 	}
 	if len(out) == 0 {
 		return nil, nil
@@ -218,14 +306,44 @@ func (s *syncer) folders(ctx context.Context) ([]*folder, error) {
 	return out, s.commit(page)
 }
 
+func statusItems() *imap.StatusOptions {
+	return &imap.StatusOptions{
+		NumMessages:   true,
+		UIDNext:       true,
+		UIDValidity:   true,
+		HighestModSeq: true,
+	}
+}
+
 func (s *syncer) folder(ctx context.Context, f *folder) error {
-	sel, err := s.c.Select(f.name, &imap.SelectOptions{ReadOnly: true}).Wait()
+	selected := s.c.Mailbox()
+	if !f.snapshotNeeded && s.condstore && s.req.Only == nil && f.synced && f.validity != 0 && f.modseq != 0 && f.uidnext != 0 && (selected == nil || selected.Name != f.name) {
+		st := f.status
+		if st == nil && !s.listStatus {
+			var err error
+			st, err = s.c.Status(f.name, statusItems()).Wait()
+			if err != nil {
+				var no *imap.Error
+				if !errors.As(err, &no) || ctx.Err() != nil {
+					return err
+				}
+				st = nil
+			}
+		}
+		if skip, err := s.unchangedByStatus(ctx, f, st); err != nil {
+			return err
+		} else if skip {
+			return nil
+		}
+	}
+	sel, err := s.c.Select(f.name, &imap.SelectOptions{ReadOnly: true, CondStore: s.condstore}).Wait()
 	if err != nil {
 		return err
 	}
+	prevValidity, prevModseq, prevUIDNext, prevCount, prevSynced := f.validity, f.modseq, f.uidnext, f.count, f.synced
 	if f.validity != sel.UIDValidity {
 		reset := f.cursor != "" // a folder new to local storage has nothing to void
-		f.validity, f.last, f.synced, f.filled = sel.UIDValidity, 0, false, time.Time{}
+		f.validity, f.last, f.modseq, f.uidnext, f.count, f.synced, f.filled, f.snapshotNeeded = sel.UIDValidity, 0, 0, 0, 0, false, time.Time{}, false
 		if reset {
 			if err := s.commit(backend.Page{Changes: []backend.Change{backend.FolderReset{Ref: f.fref()}},
 				Folders: map[backend.FolderRef]backend.FolderState{f.fref(): f.state()}}); err != nil {
@@ -233,13 +351,81 @@ func (s *syncer) folder(ctx context.Context, f *folder) error {
 			}
 		}
 	}
-	if err := s.fetchNew(ctx, f, sel.NumMessages); err != nil {
+	// A NOMODSEQ mailbox has lost its baseline. Forget it even if a later
+	// command fails, so a resumed server cannot match stale STATUS data.
+	if f.modseq != 0 && (!s.condstore || sel.HighestModSeq == 0 || sel.UIDNext == 0) {
+		f.modseq, f.uidnext, f.count = 0, 0, 0
+		if err := s.put(f, nil, true); err != nil {
+			return err
+		}
+	}
+	added, err := s.fetchNew(ctx, f, sel)
+	if err != nil {
 		return err
 	}
 	if err := s.backfill(ctx, f, sel.NumMessages); err != nil {
 		return err
 	}
-	return s.snapshot(ctx, f)
+	if !f.snapshotNeeded && s.condstore && prevSynced && f.validity == prevValidity && prevModseq != 0 && sel.HighestModSeq >= prevModseq && added == 0 && uint32(sel.UIDNext) == prevUIDNext && sel.NumMessages == prevCount {
+		if sel.HighestModSeq == prevModseq {
+			return s.saveCondStore(f, sel)
+		}
+		return s.changedSince(ctx, f, prevModseq, sel)
+	}
+	return s.snapshot(ctx, f, sel)
+}
+
+func (s *syncer) unchangedByStatus(ctx context.Context, f *folder, st *imap.StatusData) (bool, error) {
+	if st == nil || st.NumMessages == nil || st.HighestModSeq == 0 || st.UIDNext == 0 {
+		return false, nil
+	}
+	if st.UIDValidity != f.validity || st.HighestModSeq != f.modseq || uint32(st.UIDNext) != f.uidnext || *st.NumMessages != f.count {
+		return false, nil
+	}
+	need, err := s.needsBackfill(ctx, f, *st.NumMessages)
+	return !need, err
+}
+
+func (s *syncer) needsBackfill(ctx context.Context, f *folder, n uint32) (bool, error) {
+	if f.last == 0 {
+		return false, nil
+	}
+	limit := s.req.Window.Newest
+	if limit <= 0 {
+		mark := time.Unix(0, 0)
+		if !s.req.Window.Since.IsZero() {
+			mark = s.req.Window.Since
+		}
+		return f.filled.IsZero() || f.filled.After(mark), nil
+	}
+	held, err := s.held(ctx, f)
+	if err != nil {
+		return false, err
+	}
+	have, below := len(held), f.last+1
+	for ref := range held {
+		_, uid := Decode(string(ref))
+		below = min(below, uid)
+	}
+	return have < limit && have < int(n) && below > 1, nil
+}
+
+func (s *syncer) setCondStore(f *folder, sel *imap.SelectData) bool {
+	if !s.condstore || sel.HighestModSeq == 0 || sel.UIDNext == 0 || f.last >= uint32(sel.UIDNext) {
+		return false
+	}
+	if f.modseq == sel.HighestModSeq && f.uidnext == uint32(sel.UIDNext) && f.count == sel.NumMessages {
+		return false
+	}
+	f.modseq, f.uidnext, f.count = sel.HighestModSeq, uint32(sel.UIDNext), sel.NumMessages
+	return true
+}
+
+func (s *syncer) saveCondStore(f *folder, sel *imap.SelectData) error {
+	if !s.setCondStore(f, sel) {
+		return nil
+	}
+	return s.put(f, nil, true)
 }
 
 // put commits changes and, when not nil, the folder's state.
@@ -257,20 +443,21 @@ func (s *syncer) put(f *folder, changes []backend.Change, state bool) error {
 // leaving the mail to the backfill. What it reports in a folder whose first
 // sync completed is new mail, whatever its date (a folder synced empty
 // included); completing one marks it synced.
-func (s *syncer) fetchNew(ctx context.Context, f *folder, n uint32) error {
+func (s *syncer) fetchNew(ctx context.Context, f *folder, sel *imap.SelectData) (int, error) {
+	n := sel.NumMessages
 	limit := s.req.Window.Newest
 	if n == 0 {
-		return s.advance(f, f.last, nil)
+		return 0, s.advance(f, f.last, nil)
 	}
 	if !f.synced && limit <= 0 { // a folder synced empty gets its mail as new below
 		top, err := s.c.Fetch(imap.SeqSetNum(n), &imap.FetchOptions{UID: true}).Collect()
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if len(top) == 0 {
-			return fmt.Errorf("no message %d", n)
+			return 0, fmt.Errorf("no message %d", n)
 		}
-		return s.advance(f, uint32(top[0].UID), nil)
+		return 0, s.advance(f, uint32(top[0].UID), nil)
 	}
 	// A first sync, or the reimport after a UIDVALIDITY reset (which clears
 	// synced), is not new mail, even if an earlier attempt stopped partway.
@@ -282,7 +469,10 @@ func (s *syncer) fetchNew(ctx context.Context, f *folder, n uint32) error {
 		}
 		var set imap.SeqSet
 		set.AddRange(start, 0)
-		return s.importAbove(ctx, f, set, backfill, true)
+		return int(n - start + 1), s.importAbove(ctx, f, set, backfill, true)
+	}
+	if s.condstore && sel.HighestModSeq > 0 && f.synced && sel.UIDNext > 0 && uint32(sel.UIDNext) <= f.last+1 {
+		return 0, nil
 	}
 	// A page at a time: a folder that gains 50,000 messages at once (a bulk
 	// move in webmail) never sits in memory whole, and a dropped connection
@@ -291,22 +481,25 @@ func (s *syncer) fetchNew(ctx context.Context, f *folder, n uint32) error {
 	above.AddRange(imap.UID(f.last+1), 0)
 	found, err := s.c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{above}}, nil).Wait()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	uids := slices.DeleteFunc(found.AllUIDs(), func(u imap.UID) bool { return uint32(u) <= f.last }) // "n:*" includes n when nothing is new
 	slices.Sort(uids)
 	for page := range slices.Chunk(uids, s.page) {
 		if err := s.importAbove(ctx, f, imap.UIDSetNum(page...), backfill, false); err != nil {
-			return err
+			return len(uids), err
 		}
 	}
-	return s.advance(f, f.last, nil)
+	return len(uids), s.advance(f, f.last, nil)
 }
 
 // advance records a completed fetchNew, with changes: the cursor and synced in one page.
 func (s *syncer) advance(f *folder, last uint32, changes []backend.Change) error {
 	if last == f.last && f.synced && len(changes) == 0 {
 		return nil
+	}
+	if last != f.last {
+		f.modseq, f.uidnext, f.count = 0, 0, 0
 	}
 	f.last, f.synced = last, true
 	return s.put(f, changes, true)
@@ -337,6 +530,9 @@ func (s *syncer) importAbove(ctx context.Context, f *folder, set imap.NumSet, ba
 	slices.SortFunc(todo, byUID)
 	last := max(f.last, top)
 	return s.appear(f, todo, backfill, located, func() {
+		if last != f.last {
+			f.modseq, f.uidnext, f.count = 0, 0, 0
+		}
 		f.last = last
 		f.synced = f.synced || done
 	})
@@ -485,8 +681,7 @@ func byUID(x, y *imapclient.FetchMessageBuffer) int { return cmp.Compare(x.UID, 
 // folder holds fewer than it, the newest server UIDs below the oldest one
 // held, up to the shortfall (n is the mailbox's message count). A narrower
 // window never deletes mail. A count pages only below the oldest held UID:
-// after a months window left gaps above it (old-dated mail with high UIDs),
-// those stay unfilled, which Older and an all window still reach.
+// the snapshot checks for holes above that UID, including omitted imports.
 func (s *syncer) backfill(ctx context.Context, f *folder, n uint32) error {
 	limit := s.req.Window.Newest
 	if f.last == 0 {
@@ -522,6 +717,15 @@ func (s *syncer) backfill(ctx context.Context, f *folder, n uint32) error {
 	msgs, _, located, err := s.fetchImport(ctx, f, imap.UIDSetNum(uids...), true)
 	if err != nil {
 		return err
+	}
+	if s.condstore && len(msgs)+len(located) < len(uids) && !f.snapshotNeeded {
+		// Persist SnapshotNeeded before importing the partial page so a crash
+		// between message inserts and a later cursor commit still recovers the
+		// omitted UIDs on restart.
+		f.snapshotNeeded = true
+		if err := s.put(f, nil, true); err != nil {
+			return err
+		}
 	}
 	// Newest first: if this stops partway, the oldest held UID still bounds
 	// what is missing and the next round resumes below it.
@@ -574,20 +778,102 @@ func (s *syncer) backfillRange(ctx context.Context, f *folder) error {
 			return err
 		}
 	}
+	// Persist the snapshot requirement with Filled. A crash between this
+	// page and fillGaps must not turn a short import into a completed sync.
 	f.filled = mark
+	if s.condstore {
+		f.snapshotNeeded = true
+	}
 	return s.put(f, nil, true)
+}
+
+// changedSince reports only the messages in 1:last whose flags changed since
+// prevModseq (CONDSTORE), avoiding a full FolderSnapshot when no messages were
+// added or expunged.
+func (s *syncer) changedSince(ctx context.Context, f *folder, prevModseq uint64, sel *imap.SelectData) error {
+	if f.last == 0 {
+		return s.saveCondStore(f, sel)
+	}
+	if prevModseq == math.MaxUint64 {
+		return s.snapshot(ctx, f, sel)
+	}
+	var set imap.UIDSet
+	set.AddRange(1, imap.UID(f.last))
+	// Validate the incremental delta against UID SEARCH MODSEQ (RFC 7162 §3.1.5)
+	// so a gateway that omits a changed/replaced UID from FETCH (ADR 0065) cannot
+	// hide the message behind an advanced HIGHESTMODSEQ.
+	found, err := s.c.UIDSearch(&imap.SearchCriteria{
+		UID:    []imap.UIDSet{set},
+		ModSeq: &imap.SearchCriteriaModSeq{ModSeq: prevModseq + 1},
+	}, nil).Wait()
+	if err != nil {
+		var no *imap.Error
+		if errors.As(err, &no) && ctx.Err() == nil {
+			return s.snapshot(ctx, f, sel)
+		}
+		return err
+	}
+	want := found.AllUIDs()
+	if len(want) == 0 {
+		// HIGHESTMODSEQ advanced with no matching UIDs in 1:last (e.g. omitted
+		// change or metadata-only bump): reconcile via full snapshot.
+		return s.snapshot(ctx, f, sel)
+	}
+	bufs, err := s.c.Fetch(set, &imap.FetchOptions{UID: true, Flags: true, ChangedSince: prevModseq}).Collect()
+	if err != nil {
+		return err
+	}
+	got := make(map[imap.UID]bool, len(bufs))
+	refs := make([]backend.MessageRef, len(bufs))
+	for i, b := range bufs {
+		got[b.UID] = true
+		refs[i] = f.ref(uint32(b.UID))
+	}
+	for _, u := range want {
+		if uint32(u) <= f.last && !got[u] {
+			return s.snapshot(ctx, f, sel)
+		}
+	}
+	// An out-of-order arrival paired with an expunge can leave both EXISTS
+	// and UIDNEXT unchanged. An unknown UID needs membership reconciliation,
+	// since FlagsChanged only updates existing locations.
+	held, err := s.heldRefs(ctx, f, refs)
+	if err != nil {
+		return err
+	}
+	changes := make([]backend.Change, 0, len(bufs))
+	for i, b := range bufs {
+		if s.req.Local != nil && !held[refs[i]] {
+			return s.snapshot(ctx, f, sel)
+		}
+		changes = append(changes, backend.FlagsChanged{
+			Location: backend.Location{Folder: f.fref(), Ref: refs[i]},
+			Flags:    flagsOf(b.Flags),
+		})
+	}
+	save := s.setCondStore(f, sel)
+	if len(changes) == 0 && !save {
+		return nil
+	}
+	return s.put(f, changes, save)
 }
 
 // snapshot reports the flags of 1:last UID, which local storage diffs for
 // changed flags and expunged locations. Nothing unless the FETCH completed:
 // a missing UID might only mean a dropped connection. A UID the FETCH
 // returned that local storage lacks is imported (fillGaps).
-// shortcut: refetches every FLAGS each round, a cost that grows with the
-// folder; switch to CONDSTORE/QRESYNC (FlagsChanged, MessageGone) when large
-// folders make rounds slow or the traffic shows up in error reports.
-func (s *syncer) snapshot(ctx context.Context, f *folder) error {
+func (s *syncer) snapshot(ctx context.Context, f *folder, sel *imap.SelectData) error {
 	if f.last == 0 {
-		return nil
+		if sel.NumMessages != 0 {
+			// A FETCH that omitted the entire first page is not an empty folder.
+			return s.retrySnapshot(f)
+		}
+		save := s.setCondStore(f, sel) || f.snapshotNeeded
+		f.snapshotNeeded = false
+		if !save {
+			return nil
+		}
+		return s.put(f, nil, true)
 	}
 	var set imap.UIDSet
 	set.AddRange(1, imap.UID(f.last))
@@ -599,7 +885,24 @@ func (s *syncer) snapshot(ctx context.Context, f *folder) error {
 	for _, b := range bufs {
 		snap.Messages[f.ref(uint32(b.UID))] = flagsOf(b.Flags)
 	}
-	if err := s.put(f, []backend.Change{snap}, false); err != nil {
+	// Missing UIDs in a short response do not prove an expunge. A real
+	// concurrent expunge will be confirmed by the next selection's EXISTS.
+	short := uint32(len(snap.Messages)) < sel.NumMessages
+	if short {
+		// Still refresh flags we actually received, even if a gateway
+		// repeatedly omits some other UID.
+		changes := make([]backend.Change, 0, len(snap.Messages))
+		for ref, flags := range snap.Messages {
+			changes = append(changes, backend.FlagsChanged{
+				Location: backend.Location{Folder: snap.Folder, Ref: ref}, Flags: flags,
+			})
+		}
+		if len(changes) > 0 {
+			if err := s.put(f, changes, false); err != nil {
+				return err
+			}
+		}
+	} else if err := s.put(f, []backend.Change{snap}, false); err != nil {
 		return err
 	}
 	var on []imap.UID
@@ -608,7 +911,28 @@ func (s *syncer) snapshot(ctx context.Context, f *folder) error {
 			on = append(on, b.UID)
 		}
 	}
-	return s.fillGaps(ctx, f, on)
+	incomplete, err := s.fillGaps(ctx, f, on)
+	if err != nil {
+		return err
+	}
+	if incomplete || short {
+		return s.retrySnapshot(f)
+	}
+	save := s.setCondStore(f, sel) || f.snapshotNeeded
+	f.snapshotNeeded = false
+	if !save {
+		return nil
+	}
+	return s.put(f, nil, true)
+}
+
+// Do not advance the baseline after an omitted UID or an exhausted gap budget.
+func (s *syncer) retrySnapshot(f *folder) error {
+	if !s.condstore || f.snapshotNeeded {
+		return nil
+	}
+	f.snapshotNeeded = true
+	return s.put(f, nil, true)
 }
 
 // identify gives Gmail X-GM-MSGIDs to the locations local storage holds

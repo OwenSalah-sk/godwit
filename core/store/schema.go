@@ -1156,6 +1156,16 @@ var Migrations = [][]string{{
 		alias TEXT NOT NULL DEFAULT '')`,
 }, {
 	`ALTER TABLE accounts ADD COLUMN imap_poll_minutes INTEGER NOT NULL DEFAULT 0 CHECK (imap_poll_minutes IN (0, 1, 5, 15))`,
+}, {
+	// 1: the next sync of this folder must run a full snapshot instead of
+	// skipping via CONDSTORE/STATUS or CHANGEDSINCE (after a flags op is given
+	// up or a lost Gmail message is re-located in All Mail). Bumping
+	// user_version also stops an older release from misreading extended IMAP
+	// CONDSTORE folder cursors.
+	`ALTER TABLE folders ADD COLUMN snapshot_needed INTEGER NOT NULL DEFAULT 0`,
+	// A cursor commit checks for flags hidden by pending writes. Keep this
+	// proportional to the queue still to push, independent of op history.
+	`CREATE INDEX ops_pending_flags ON ops(account_id, message_id) WHERE kind = 'flags' AND state = 'pending'`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

@@ -79,6 +79,11 @@ func (s *syncRun) locate(ctx context.Context, f *folder, ms []backend.MessageApp
 		}, opsTo(opDone, fromAwaiting, "last_error = NULL", "message_id = ? AND dst_folder_id = ?", id, f.id))
 		if !s.lost[m.ServerID] {
 			stmts = append(stmts, sqlite.Statement{SQL: "UPDATE messages SET flags = ? WHERE id = ? AND flags != ? AND NOT " + pendingFlags, Args: []any{fl, id, fl}})
+		} else {
+			// Flags of a re-located lost message come from this folder's next
+			// snapshot (backend.Local.Lost); force one even if CONDSTORE sees no change.
+			stmts = append(stmts, sqlite.Statement{SQL: "UPDATE folders SET snapshot_needed = 1 WHERE id = ?", Args: []any{f.id}})
+			f.snapshotNeeded = true
 		}
 		ids, tids = append(ids, id), append(tids, st[1])
 		if !m.Backfill {

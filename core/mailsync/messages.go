@@ -329,6 +329,13 @@ func unclaimable(ctx context.Context, db *store.DB, accountID int64, r *result) 
 			tidy = tidyThreads(accountID, tids)
 		}
 		stmts := []sqlite.Statement{
+			// A surviving message (still located elsewhere, e.g. Gmail's All Mail)
+			// whose pending flags op is conflicted here needs a snapshot to restore
+			// server flags even if CONDSTORE sees no change.
+			{SQL: `UPDATE folders SET snapshot_needed = 1 WHERE id IN (
+				SELECT l.folder_id FROM message_locations l JOIN ops o ON o.message_id = l.message_id
+				WHERE l.message_id IN (` + marks(len(batch)) + `) AND l.server_ref IS NOT NULL
+				AND o.kind = 'flags' AND o.state = 'pending')`, Args: batch},
 			opsTo(opConflict, fromUnfinished, "last_error = ?", "message_id IN ("+marks(len(batch))+")", append([]any{msg}, batch...)...),
 			{SQL: "DELETE FROM messages WHERE " + unlocated + " AND id IN (" + marks(len(batch)) + ")", Args: batch},
 		}

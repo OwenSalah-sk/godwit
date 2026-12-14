@@ -223,6 +223,10 @@ type FolderState struct {
 	Cursor Cursor
 	Synced bool      // a first sync at this cursor completed
 	Filled time.Time // a range backfill completed down to this date; zero for none
+	// SnapshotNeeded asks a backend that otherwise skips unchanged folders or
+	// uses incremental flag sync (IMAP CONDSTORE) to emit one full
+	// FolderSnapshot for this folder and clear the bit.
+	SnapshotNeeded bool
 }
 
 // Window is how much mail the account keeps per folder: the newest Newest
@@ -245,7 +249,8 @@ type Local interface {
 	// Lost is the ServerIDs of stored messages left at no server location,
 	// which local storage is about to delete as gone. A backend that still
 	// finds one reports it as a MessageAppeared without content; local
-	// storage takes its flags from the folder's next snapshot, not from it.
+	// storage marks SnapshotNeeded on that folder and takes its flags from
+	// the folder's next snapshot, not from the MessageAppeared.
 	Lost(ctx context.Context) ([]string, error)
 }
 
@@ -406,6 +411,10 @@ type Result struct {
 	Outcome Outcome
 	Ref     MessageRef
 	Reason  string // for Failed and Unsupported: a Unsupported reason is the feature's
+	// Reconcile asks local storage to schedule a full FolderSnapshot on the
+	// message's folder(s) after a Done write whose server persistence is not
+	// guaranteed (e.g. an IMAP STORE of a flag outside PERMANENTFLAGS).
+	Reconcile bool
 }
 
 // Feature is something a backend may or may not do on an account (GLOSSARY:

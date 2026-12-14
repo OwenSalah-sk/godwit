@@ -78,6 +78,26 @@ func TestSyncRangeMonths(t *testing.T) {
 	assert.Len(t, e.stored(t, "Archive"), 4, "shrinking never deletes")
 }
 
+// The total held can already equal the new limit while the newest N have
+// a hole. Reconcile once even if the server metadata is unchanged.
+func TestSyncRangeMonthsToCountNeedsSnapshot(t *testing.T) {
+	e := newSyncEnv(t)
+	now := time.Now()
+	e.setRange(t, SyncRange{Months: 3})
+	e.putAt(t, "Archive", "one@x", now)
+	e.putAt(t, "Archive", "two@x", now.AddDate(-1, 0, 0))
+	e.putAt(t, "Archive", "three@x", now)
+	e.sync(t)
+	require.Equal(t, []string{"one@x", "three@x"}, e.stored(t, "Archive"))
+	const needed = "SELECT count(*) FROM folders WHERE name = 'Archive' AND snapshot_needed = 1"
+	e.setRange(t, SyncRange{Limit: 2})
+	require.Equal(t, 1, e.count(t, needed))
+	e.sync(t)
+	require.Equal(t, []string{"one@x", "three@x", "two@x"}, e.stored(t, "Archive"))
+	e.setRange(t, SyncRange{Limit: 2})
+	require.Zero(t, e.count(t, needed))
+}
+
 // Growing a count to a longer months range fetches the older mail it covers.
 func TestSyncRangeCountToMonths(t *testing.T) {
 	e := newSyncEnv(t)

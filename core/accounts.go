@@ -1000,6 +1000,10 @@ func (s *Service) UpdateAccount(ctx context.Context, id int64, p AccountPatch) (
 	}
 	stmts = append(stmts, images...)
 	stmts = append(stmts, iconStmts...)
+	if p.Sync != nil && *p.Sync != acc.Sync && acc.Receiving.Protocol == auth.IMAP {
+		// Held mail outside a new count window can mask holes within it.
+		stmts = append(stmts, sqlite.Statement{SQL: "UPDATE folders SET snapshot_needed = 1 WHERE account_id = ?", Args: []any{id}})
+	}
 	if len(cols) > 0 {
 		stmts = append(stmts, sqlite.Statement{SQL: "UPDATE accounts SET " + strings.Join(cols, ", ") + " WHERE id = ?",
 			Args: append(args, id)})
@@ -1083,7 +1087,7 @@ func forgetServer(id int64, why, keep string, args ...any) []sqlite.Statement {
 	return []sqlite.Statement{
 		mailsync.ConflictAll(id, why),
 		{SQL: "UPDATE accounts SET cursor = NULL WHERE id = ?", Args: []any{id}},
-		{SQL: "UPDATE folders SET cursor = NULL, synced = 0, filled_since = NULL WHERE account_id = ?", Args: []any{id}},
+		{SQL: "UPDATE folders SET cursor = NULL, synced = 0, filled_since = NULL, snapshot_needed = 0 WHERE account_id = ?", Args: []any{id}},
 		{SQL: "UPDATE message_locations SET server_ref = NULL WHERE message_id IN (SELECT id FROM messages WHERE account_id = ?) AND (" + keep + ")", Args: append([]any{id}, args...)},
 		{SQL: "DELETE FROM message_locations WHERE message_id IN (SELECT id FROM messages WHERE account_id = ?) AND (server_ref IS NOT NULL OR NOT (" + keep + "))", Args: append([]any{id}, args...)},
 	}

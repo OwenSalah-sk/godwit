@@ -66,6 +66,31 @@ func parseUIDs(set string, highest uint32) func(uint32) bool {
 	}
 }
 
+func searchFilter(rest []string, highest uint32) func(uint32, time.Time, string, uint64) bool {
+	in := func(uint32) bool { return true }
+	var since time.Time
+	var minModSeq uint64
+	undeleted := false
+	for i := 0; i < len(rest); i++ {
+		switch strings.ToUpper(rest[i]) {
+		case "UID":
+			i++
+			in = parseUIDs(rest[i], highest)
+		case "SINCE":
+			i++
+			since, _ = time.Parse("2-Jan-2006", strings.Trim(rest[i], `"`))
+		case "UNDELETED":
+			undeleted = true
+		case "MODSEQ":
+			i++
+			minModSeq, _ = strconv.ParseUint(rest[i], 10, 64)
+		}
+	}
+	return func(uid uint32, date time.Time, flags string, modseq uint64) bool {
+		return in(uid) && !date.Before(since) && !(undeleted && strings.Contains(flags, `\Deleted`)) && modseq >= minModSeq
+	}
+}
+
 func (s *gapServer) serve(t *testing.T) int {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -119,25 +144,11 @@ func (s *gapServer) session(c net.Conn) {
 			fmt.Fprintf(c, "%s OK [READ-ONLY] selected\r\n", tag)
 		case "UID SEARCH":
 			s.commands = append(s.commands, "SEARCH "+strings.Join(rest, " "))
-			in := func(uint32) bool { return true }
-			var since time.Time
-			undeleted := false
-			for i := 0; i < len(rest); i++ {
-				switch strings.ToUpper(rest[i]) {
-				case "UID":
-					i++
-					in = parseUIDs(rest[i], highest)
-				case "SINCE":
-					i++
-					since, _ = time.Parse("2-Jan-2006", strings.Trim(rest[i], `"`))
-				case "UNDELETED":
-					undeleted = true
-				}
-			}
+			match := searchFilter(rest, highest)
 			out := "* SEARCH"
 			for _, u := range uids {
 				m := s.msgs[u]
-				if in(u) && !m.date.Before(since) && !(undeleted && strings.Contains(m.flags, `\Deleted`)) {
+				if match(u, m.date, m.flags, 0) {
 					out += " " + strconv.Itoa(int(u))
 				}
 			}
