@@ -37,6 +37,25 @@ func WriteFileAtomic(path string, data []byte) error {
 	return syncDir(dir)
 }
 
+// CreateTemp creates a .tmp-* file in dir, making dir if missing, for a
+// caller that writes it in pieces and then calls CommitTemp. Until then it is a
+// leftover that CleanOrphans removes, should the process die meanwhile.
+func CreateTemp(dir string) (*os.File, error) {
+	if err := mkdirAllSync(dir); err != nil {
+		return nil, err
+	}
+	return os.CreateTemp(dir, ".tmp-*")
+}
+
+// CommitTemp renames tmp, a CreateTemp file already synced and closed, to path
+// in the same directory and makes the rename durable.
+func CommitTemp(tmp, path string) error {
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(path))
+}
+
 // mkdirAllSync is os.MkdirAll(dir, 0o700) that also fsyncs the parent of each
 // directory it creates, so the new entries are durable.
 func mkdirAllSync(dir string) error {

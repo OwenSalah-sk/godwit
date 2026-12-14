@@ -143,6 +143,10 @@ func (r *Receiver) Close() error {
 // Fetch streams the content req names. Closing the stream before its end cuts
 // the connection, since IMAP has no way to stop a literal; the next call dials
 // a fresh one.
+// StreamsParts implements backend.PartStreamer: Fetch returns the literal as
+// it is read off the connection.
+func (*Receiver) StreamsParts() {}
+
 func (r *Receiver) Fetch(ctx context.Context, req backend.ContentRequest) (_ io.ReadCloser, err error) {
 	defer r.trace(&err)
 	c, wd, err := r.guarded(ctx)

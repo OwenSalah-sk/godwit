@@ -495,6 +495,14 @@ type CheckResult struct {
 	Description
 }
 
+// PartStreamer is a Receiver whose Fetch hands a part over as it arrives
+// from the server, not after reading it whole into memory: only from one may
+// a caller take a part bigger than it would hold in memory.
+type PartStreamer interface {
+	Receiver
+	StreamsParts()
+}
+
 // Receiver is an account's receiving backend.
 type Receiver interface {
 	// Sync runs one sync round, handing the change set to commit page by

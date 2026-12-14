@@ -14,6 +14,7 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/backend"
+	"github.com/godwit-email/godwit/backend/imapbackend"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/core/internal/testmail"
 	gomail "github.com/godwit-email/godwit/core/mail"
@@ -869,6 +870,83 @@ func TestGetAttachmentStreamLimit(t *testing.T) {
 	if runtime.GOOS != "windows" { // Windows loopback buffers absorb the whole literal before the abort lands
 		assert.Less(t, e.im.BytesSent()-before, int64(2<<20), "download must stop early, not read the whole 5.6 MB literal")
 	}
+}
+
+// tmpFiles lists the download temp files left in the account's cache directory.
+func tmpFiles(t *testing.T, e *syncEnv) []string {
+	t.Helper()
+	m, err := filepath.Glob(filepath.Join(e.s.cacheDir(e.acc.ID), ".tmp-*"))
+	require.NoError(t, err)
+	return m
+}
+
+// #1102: the interface's download streams to disk, so an attachment past
+// attachLimit is saved whole; what reads attachments into memory still
+// refuses it, cached or not.
+func TestFetchAttachmentsPastAttachLimit(t *testing.T) {
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", bigAttachment("a1@x", 64<<10))
+	e.sync(t)
+	aid := e.rows(t, "SELECT id FROM attachments")[0][0].(int64)
+	setFor(t, &attachLimit, 1000)
+	var got string
+	require.NoError(t, e.s.FetchAttachments(bg, []int64{aid}, func(path string, _ AttachmentInfo) error {
+		got = path
+		return nil
+	}))
+	data, err := os.ReadFile(got)
+	require.NoError(t, err)
+	assert.Equal(t, make([]byte, 64<<10), data)
+	assert.Empty(t, tmpFiles(t, e))
+	_, _, err = e.s.GetAttachment(bg, aid)
+	assert.ErrorIs(t, err, ErrTooLarge, "cached, but too big to read into memory")
+}
+
+// Past the download limit the download stops, and its temp file is removed.
+func TestFetchAttachmentsDownloadLimit(t *testing.T) {
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", bigAttachment("a1@x", 64<<10))
+	e.sync(t)
+	aid := e.rows(t, "SELECT id FROM attachments")[0][0].(int64)
+	_, err := e.s.db.Execute(bg, "UPDATE attachments SET size = 1") // understated metadata
+	require.NoError(t, err)
+	setFor(t, &downloadLimit, 1000)
+	err = e.s.FetchAttachments(bg, []int64{aid}, func(string, AttachmentInfo) error { return nil })
+	assert.ErrorIs(t, err, ErrTooLarge)
+	assert.Empty(t, tmpFiles(t, e))
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM attachments WHERE cache_path IS NOT NULL"))
+	assert.EqualValues(t, 1001, e.rows(t, "SELECT size FROM attachments")[0][0], "known too large: not downloaded again")
+}
+
+// A download cancelled midway leaves no temp file behind.
+func TestFetchAttachmentsCancelRemovesTemp(t *testing.T) {
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", bigAttachment("a1@x", 1<<20))
+	e.sync(t)
+	aid := e.rows(t, "SELECT id FROM attachments")[0][0].(int64)
+	entered, _ := e.im.StallFetchAfter(t, 0)
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan error, 1)
+	go func() {
+		done <- e.s.FetchAttachments(ctx, []int64{aid}, func(string, AttachmentInfo) error { return nil })
+	}()
+	<-entered
+	assert.Len(t, tmpFiles(t, e), 1, "the download writes into a temp file")
+	cancel()
+	assert.Error(t, <-done)
+	assert.Empty(t, tmpFiles(t, e))
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM attachments WHERE cache_path IS NOT NULL"))
+}
+
+// Only IMAP hands a part over as it arrives; the other receivers read it
+// whole into memory first, so a download from them keeps attachLimit.
+func TestPartLimitByReceiver(t *testing.T) {
+	var _ backend.PartStreamer = (*imapbackend.Receiver)(nil)
+	var imapRecv backend.Receiver = &imapbackend.Receiver{}
+	assert.Equal(t, downloadLimit, partLimit(imapRecv, downloadLimit))
+	type buffered struct{ backend.Receiver }
+	assert.Equal(t, attachLimit, partLimit(buffered{}, downloadLimit))
+	assert.Equal(t, int64(10), partLimit(buffered{}, 10))
 }
 
 func TestReadSectionNilLiteral(t *testing.T) {
