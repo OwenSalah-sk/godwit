@@ -81,6 +81,8 @@
   "compose_format": "Biçimlendirme",
   "compose_from": "Kimden",
   "compose_from_select": "Gönderen hesap",
+  "compose_from_failed": "Gönderen değiştirilemedi. Geçerli adres {arg1}.",
+  "compose_from_keep": "Önceki adresi kullan",
   "compose_signature": "İmza",
   "compose_signature_select": "Kullanılacak imza",
   "compose_signature_none": "İmza yok",

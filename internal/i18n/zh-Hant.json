@@ -81,6 +81,8 @@
   "compose_format": "格式",
   "compose_from": "寄件人",
   "compose_from_select": "寄件帳戶",
+  "compose_from_failed": "無法切換寄件人。目前的寄件地址為 {arg1}。",
+  "compose_from_keep": "繼續使用原地址",
   "compose_signature": "簽名",
   "compose_signature_select": "要使用的簽名",
   "compose_signature_none": "無簽名",

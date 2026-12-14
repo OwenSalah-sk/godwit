@@ -576,7 +576,12 @@ func TestMCPSendSenderChanged(t *testing.T) {
 		e, ident, _, d := withIdentity(t)
 		require.NoError(t, e.s.RemoveIdentity(bg, ident.ID))
 		assert.Empty(t, e.pendingSends(t))
+		// The change moved the draft to a new revision: asking with the old one is stale.
 		_, err := e.s.RequestMCPSend(bg, d.ID, d.Revision)
+		require.ErrorIs(t, err, ErrStaleDraft)
+		d, err = e.s.GetDraft(bg, d.ID)
+		require.NoError(t, err)
+		_, err = e.s.RequestMCPSend(bg, d.ID, d.Revision)
 		require.NoError(t, err)
 		ps := e.pendingSends(t)
 		require.Len(t, ps, 1)

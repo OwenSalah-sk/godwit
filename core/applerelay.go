@@ -105,8 +105,7 @@ func (s *Service) AppleRelay(ctx context.Context) (AppleRelayState, error) {
 }
 
 // SetAppleRelayMailbox sets how the Apple relay mailbox shows: MailboxAlso
-// (the default, "" too), MailboxOnly (its conversations leave their
-// account's inbox and its unread count; the unified inbox keeps them) or
+// (the default, "" too), MailboxOnly (as for an identity's mailbox) or
 // MailboxOff. It reaches no server.
 func (s *Service) SetAppleRelayMailbox(ctx context.Context, mode string) (AppleRelayState, error) {
 	ctx, end, err := s.begin(ctx, 0)
@@ -265,7 +264,7 @@ func arMatch(a, alias string) (string, []any) {
 // slThreads, it starts from the table of relayed mail and is read once.
 func arThreads(inboxes, alias string) (string, []any) {
 	q := "SELECT mb.thread_id FROM apple_relay_mail r JOIN messages mb ON mb.id = r.message_id WHERE r.verified != 0" +
-		" AND mb.thread_id IS NOT NULL AND EXISTS (SELECT 1 FROM message_locations lmb WHERE lmb.message_id = mb.id AND lmb.shown AND lmb.folder_id IN " + inboxes + ")"
+		" AND mb.thread_id IS NOT NULL AND " + mailboxLocation(inboxes)
 	if alias != "" {
 		return q + " AND r.alias = ?", []any{alias}
 	}
@@ -281,21 +280,16 @@ func arThread(inboxes, alias string) (string, []any) {
 }
 
 // arThreadOf is arThread (any alias) as a correlated test of m's own
-// conversation, as slThreadOf: the inbox view's exclusion while the
-// mailbox is only.
+// conversation, as slThreadOf for the inbox view.
 func arThreadOf(inboxes string) (string, []any) {
 	self, args := arMatch("m", "")
 	return "(" + self + " OR EXISTS (SELECT 1 FROM messages mb JOIN apple_relay_mail r ON r.message_id = mb.id WHERE mb.thread_id = m.thread_id AND mb.id != m.id AND r.verified != 0" +
-		" AND EXISTS (SELECT 1 FROM message_locations lmb WHERE lmb.message_id = mb.id AND lmb.shown AND lmb.folder_id IN " + inboxes + ")))", args
+		" AND " + mailboxLocation(inboxes) + "))", args
 }
 
 // arAliasCol is a column of messages alias m: the alias of its verified
-// relayed mail, appleRelayUnknown when it names none, NULL for other mail.
-const arAliasCol = "(SELECT CASE r.alias WHEN '' THEN '" + appleRelayUnknown + "' ELSE r.alias END FROM apple_relay_mail r WHERE r.message_id = m.id AND r.verified != 0)"
-
-// appleRelayUnknown stands, in counts, for the alias of relayed mail that
-// names none: it counts in the whole mailbox and has no row of its own.
-const appleRelayUnknown = "@"
+// relayed mail, "" when it names none, NULL for other mail.
+const arAliasCol = "(SELECT r.alias FROM apple_relay_mail r WHERE r.message_id = m.id AND r.verified != 0)"
 
 // appleRelayViewCond is the listQuery of the Apple relay mailbox of
 // account (AppleRelayView), without notPurgedCond. With the mailbox off it
@@ -341,40 +335,25 @@ func (s *Service) AppleRelayMailboxes(ctx context.Context) ([]AppleRelayBox, err
 	if err != nil || mode == MailboxOff {
 		return []AppleRelayBox{}, err
 	}
-	accs, err := s.db.Query(ctx, `SELECT DISTINCT m.account_id FROM apple_relay_mail r JOIN messages m ON m.id = r.message_id
-		WHERE r.verified != 0 ORDER BY m.account_id`)
+	aliases, err := s.db.Query(ctx, `SELECT DISTINCT m.account_id, r.alias FROM apple_relay_mail r JOIN messages m ON m.id = r.message_id
+		WHERE r.verified != 0 AND `+inboxCond+" AND "+notPurgedCond+" ORDER BY m.account_id, r.alias")
 	if err != nil {
 		return nil, err
 	}
 	out := []AppleRelayBox{}
-	for _, ar := range accs.Values {
-		acc := store.Int(ar[0])
-		inboxes, err := s.inboxFolders(ctx, acc)
-		if err != nil {
-			return nil, err
-		}
-		in := idList(inboxes)
-		have, err := s.db.Query(ctx, `SELECT DISTINCT r.alias FROM apple_relay_mail r JOIN messages m ON m.id = r.message_id
-			WHERE m.account_id = ? AND r.verified != 0 AND `+shownIn(in)+" AND "+notPurgedCond+" ORDER BY r.alias", acc)
-		if err != nil {
-			return nil, err
-		}
-		if len(have.Values) == 0 {
-			continue
-		}
-		c, err := s.mailboxCounts(ctx, acc, nil, mailboxSL{mode: MailboxOff, apple: mode})
-		if err != nil {
-			return nil, err
-		}
-		total := 0
-		for _, n := range c.perRelay {
-			total += n
-		}
-		out = append(out, AppleRelayBox{AccountID: acc, Unread: total})
-		for _, r := range have.Values {
-			if a := store.Str(r[0]); a != "" {
-				out = append(out, AppleRelayBox{AccountID: acc, Alias: a, Unread: c.perRelay[a]})
+	var account int64
+	var counts mailboxCount
+	for _, row := range aliases.Values {
+		if id := store.Int(row[0]); id != account {
+			account = id
+			counts, err = s.mailboxCounts(ctx, account, mailboxRules{apple: mode})
+			if err != nil {
+				return nil, err
 			}
+			out = append(out, AppleRelayBox{AccountID: account, Unread: counts.perRelay[""]})
+		}
+		if alias := store.Str(row[1]); alias != "" {
+			out = append(out, AppleRelayBox{AccountID: account, Alias: alias, Unread: counts.perRelay[alias]})
 		}
 	}
 	return out, nil

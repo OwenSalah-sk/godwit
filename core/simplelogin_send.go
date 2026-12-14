@@ -63,46 +63,18 @@ func (s *Service) SetDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID
 // (ErrSimpleLoginMailbox). The revision grows by one; revision must be
 // the stored one (ErrStaleDraft).
 func (s *Service) SetDraftFromSimpleLoginAlias(ctx context.Context, draftID, accountID, aliasID, revision int64) (Draft, error) {
-	ctx, end, err := s.begin(ctx, 0)
+	ctx, end, err := s.begin(ctx, accountID)
 	if err != nil {
 		return Draft{}, err
 	}
 	defer end()
-	alias, err := s.enabledSimpleLoginAlias(ctx, aliasID)
+	s.sl.mu.Lock()
+	defer s.sl.mu.Unlock()
+	alias, err := s.draftAlias(ctx, aliasID)
 	if err != nil {
 		return Draft{}, err
 	}
-	acc, err := s.account(ctx, accountID)
-	if err != nil {
-		return Draft{}, err
-	}
-	if !alias.hasMailbox(acc.Email) {
-		return Draft{}, ErrSimpleLoginMailbox
-	}
-	d, err := s.GetDraft(ctx, draftID)
-	if err != nil {
-		return Draft{}, err
-	}
-	if d.Revision != revision {
-		return Draft{}, ErrStaleDraft
-	}
-	if d.AccountID == accountID && d.IdentityID == 0 { // already there: its signature stays
-		return s.setDraftSimpleLoginAlias(ctx, draftID, aliasID, revision)
-	}
-	return s.moveDraft(ctx, draftID, accountID, 0, alias.Email, revision)
-}
-
-// enabledSimpleLoginAlias is the cached alias id, with the integration on
-// (ErrSimpleLoginOff).
-func (s *Service) enabledSimpleLoginAlias(ctx context.Context, id int64) (SimpleLoginAlias, error) {
-	r, err := s.simpleLoginRow(ctx)
-	if err != nil {
-		return SimpleLoginAlias{}, err
-	}
-	if !r.Enabled {
-		return SimpleLoginAlias{}, ErrSimpleLoginOff
-	}
-	return s.simpleLoginAlias(ctx, "id = ?", id)
+	return s.setDraftFrom(ctx, draftID, accountID, 0, revision, &alias)
 }
 
 // setDraftSimpleLoginAlias is SetDraftSimpleLoginAlias, unaudited, in a call begun.
@@ -110,7 +82,7 @@ func (s *Service) setDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID
 	var alias SimpleLoginAlias
 	if aliasID != 0 {
 		var err error
-		if alias, err = s.enabledSimpleLoginAlias(ctx, aliasID); err != nil {
+		if alias, err = s.draftAlias(ctx, aliasID); err != nil {
 			return Draft{}, err
 		}
 	}
@@ -126,7 +98,6 @@ func (s *Service) setDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID
 	if d.Revision != revision {
 		return Draft{}, ErrStaleDraft
 	}
-	bind := sqlite.Statement{SQL: "DELETE FROM simplelogin_drafts WHERE draft_id = ?", Args: []any{draftID}}
 	if aliasID != 0 {
 		acc, err := s.account(ctx, d.AccountID)
 		if err != nil {
@@ -135,15 +106,42 @@ func (s *Service) setDraftSimpleLoginAlias(ctx context.Context, draftID, aliasID
 		if !alias.hasMailbox(acc.Email) {
 			return Draft{}, ErrSimpleLoginMailbox
 		}
-		bind = sqlite.Statement{SQL: "INSERT OR REPLACE INTO simplelogin_drafts(draft_id, alias) VALUES (?, ?)", Args: []any{draftID, alias.Email}}
 	}
+	return s.bindDraftAlias(ctx, draftID, revision, alias.Email)
+}
+
+// draftAlias is the cached alias aliasID, with the integration on
+// (ErrSimpleLoginOff).
+func (s *Service) draftAlias(ctx context.Context, aliasID int64) (SimpleLoginAlias, error) {
+	settings, err := s.simpleLoginRow(ctx)
+	if err != nil {
+		return SimpleLoginAlias{}, err
+	}
+	if !settings.Enabled {
+		return SimpleLoginAlias{}, ErrSimpleLoginOff
+	}
+	alias, err := s.simpleLoginAlias(ctx, "id = ?", aliasID)
+	if err == nil && (alias.ID == 0 || alias.Email == "") {
+		return SimpleLoginAlias{}, ErrSimpleLoginAliasNotFound
+	}
+	return alias, err
+}
+
+func draftAliasStmt(draftID int64, address string) sqlite.Statement {
+	if address == "" {
+		return sqlite.Statement{SQL: "DELETE FROM simplelogin_drafts WHERE draft_id = ? AND changes() > 0", Args: []any{draftID}}
+	}
+	return sqlite.Statement{SQL: "INSERT OR REPLACE INTO simplelogin_drafts(draft_id, alias) SELECT ?, ? WHERE changes() > 0", Args: []any{draftID, address}}
+}
+
+func (s *Service) bindDraftAlias(ctx context.Context, draftID, revision int64, address string) (Draft, error) {
 	res, err := s.db.Transaction(ctx, []sqlite.Statement{{
 		SQL: `UPDATE drafts SET updated_at = ?, revision = revision + 1, from_program = MAX(from_program, ?)
 			WHERE id = ? AND revision = ?`,
 		Args: []any{time.Now().Unix(), fromProgram(ctx), draftID, revision},
-	}, bind, { // an alias ends a reply through an Apple relay alias (ADR 0058)
-		SQL:  "DELETE FROM apple_relay_drafts WHERE draft_id = ? AND ? != 0 AND EXISTS (SELECT 1 FROM drafts WHERE id = ? AND revision = ?)",
-		Args: []any{draftID, aliasID, draftID, revision + 1},
+	}, draftAliasStmt(draftID, address), { // an alias ends a reply through an Apple relay alias (ADR 0058)
+		SQL:  "DELETE FROM apple_relay_drafts WHERE draft_id = ? AND ? != '' AND changes() > 0",
+		Args: []any{draftID, address},
 	}})
 	if err != nil {
 		return Draft{}, err

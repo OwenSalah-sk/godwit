@@ -81,6 +81,8 @@
   "compose_format": "Formatowanie",
   "compose_from": "Od",
   "compose_from_select": "Konto nadawcze",
+  "compose_from_failed": "Nie udało się zmienić nadawcy. Obecny adres to {arg1}.",
+  "compose_from_keep": "Zachowaj poprzedni adres",
   "compose_signature": "Podpis",
   "compose_signature_select": "Podpis do użycia",
   "compose_signature_none": "Bez podpisu",

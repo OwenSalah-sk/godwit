@@ -899,15 +899,8 @@ func (r *reader) items() []mailItem {
 	return []mailItem{{ID: r.key[0], Thread: true, Count: len(r.msgs)}}
 }
 
-// act applies a list action to what is shown; the ones that take it out of
-// the view move on to the next row (advance), except Delete in Trash, which
-// first asks.
 func (r *reader) act(op string) {
-	items := r.items()
-	r.p.batch(op, items)
-	if removes(op) && !r.p.purgeAsk {
-		r.p.advance(items)
-	}
+	r.p.doAct(op, r.items())
 }
 
 // draft starts a reply, reply-all or forward (see draftSource) and opens it

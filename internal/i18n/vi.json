@@ -81,6 +81,8 @@
   "compose_format": "Định dạng",
   "compose_from": "Từ",
   "compose_from_select": "Tài khoản gửi",
+  "compose_from_failed": "Không thể đổi người gửi. Địa chỉ hiện tại là {arg1}.",
+  "compose_from_keep": "Giữ địa chỉ ban đầu",
   "compose_signature": "Chữ ký",
   "compose_signature_select": "Chữ ký sẽ dùng",
   "compose_signature_none": "Không có chữ ký",

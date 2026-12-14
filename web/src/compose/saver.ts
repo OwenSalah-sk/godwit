@@ -2,7 +2,7 @@ import type { ComposeEdit, SaveResult } from "@/mygo";
 
 export type SaveStatus = "saved" | "saving" | "unsaved" | "conflict";
 
-type Outcome = { revision: number; conflict: boolean };
+type Outcome = { revision: number; conflict: boolean; snapshot?: ComposeEdit };
 
 export interface Saver {
   /** Takes an edit (its revision is the saver's); false when refused because an operation is running. */
@@ -180,7 +180,10 @@ export function createSaver(
         if (!settled || !(await saveAll())) return null;
         const r = await op(revision, saveAll);
         if (r.conflict) set("conflict");
-        else revision = r.revision;
+        else {
+          revision = r.revision;
+          if (r.snapshot) snapshot = r.snapshot;
+        }
         return r;
       });
     },

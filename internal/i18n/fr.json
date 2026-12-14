@@ -81,6 +81,8 @@
   "compose_format": "Mise en forme",
   "compose_from": "De",
   "compose_from_select": "Compte d’envoi",
+  "compose_from_failed": "Impossible de changer d’expéditeur. L’adresse actuelle est {arg1}.",
+  "compose_from_keep": "Garder l’adresse initiale",
   "compose_signature": "Signature",
   "compose_signature_select": "Signature à utiliser",
   "compose_signature_none": "Aucune signature",

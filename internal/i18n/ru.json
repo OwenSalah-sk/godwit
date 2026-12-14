@@ -81,6 +81,8 @@
   "compose_format": "Форматирование",
   "compose_from": "От",
   "compose_from_select": "Аккаунт отправителя",
+  "compose_from_failed": "Не удалось сменить отправителя. Текущий адрес — {arg1}.",
+  "compose_from_keep": "Оставить прежний адрес",
   "compose_signature": "Подпись",
   "compose_signature_select": "Подпись для письма",
   "compose_signature_none": "Без подписи",

@@ -444,7 +444,8 @@ func (p *mailPage) removeFromView(b core.SavedView, rows []mailItem) {
 // archiveThreads archives conversations whole, as a view does, with a
 // toast to undo it.
 func (p *mailPage) archiveThreads(rows []mailItem) {
-	a, l := p.a, p.ls()
+	p.ls().deselect(rows)
+	a := p.a
 	threads := threadsOf(rows)
 	start := a.clock.Now()
 	var undo core.ArchiveUndo
@@ -455,9 +456,6 @@ func (p *mailPage) archiveThreads(rows []mailItem) {
 		if err != nil {
 			a.toastErr(err)
 			return
-		}
-		for _, it := range rows { // not the row advance chose meanwhile
-			l.sel.Delete(it.key())
 		}
 		p.offerUndoArchiveOf(len(threads), []core.ArchiveUndo{undo}, start)
 	})

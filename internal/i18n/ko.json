@@ -81,6 +81,8 @@
   "compose_format": "서식",
   "compose_from": "보낸 사람",
   "compose_from_select": "보내는 계정",
+  "compose_from_failed": "보낸 사람을 변경하지 못했습니다. 현재 발신 주소는 {arg1}입니다.",
+  "compose_from_keep": "기존 주소 계속 사용",
   "compose_signature": "서명",
   "compose_signature_select": "사용할 서명",
   "compose_signature_none": "서명 없음",

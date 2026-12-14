@@ -81,6 +81,8 @@
   "compose_format": "Opmaak",
   "compose_from": "Van",
   "compose_from_select": "Verzendaccount",
+  "compose_from_failed": "Kan de afzender niet wijzigen. Het huidige adres is {arg1}.",
+  "compose_from_keep": "Oorspronkelijk adres behouden",
   "compose_signature": "Handtekening",
   "compose_signature_select": "Te gebruiken handtekening",
   "compose_signature_none": "Geen handtekening",

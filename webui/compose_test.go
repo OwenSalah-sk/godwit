@@ -287,7 +287,7 @@ func TestComposeBoundSurface(t *testing.T) {
 		names = append(names, typ.Method(i).Name)
 	}
 	sort.Strings(names)
-	assert.Equal(t, []string{"AddAttachments", "AddImage", "AliasOptions", "Answer", "Ask", "AttachDropped", "CheckCited", "Closed", "Decide", "DecideAll", "DecideWithArgs", "Editing", "Finish", "Follow", "Latest", "Load",
+	assert.Equal(t, []string{"AddAttachments", "AddImage", "AliasOptions", "Answer", "Ask", "AttachDropped", "CheckCited", "Closed", "ConfirmFrom", "Decide", "DecideAll", "DecideWithArgs", "Editing", "Finish", "Follow", "Latest", "Load",
 		"Models", "NewAlias", "OpenAttachment", "OpenCited", "OpenLink", "OpenModels", "PopupMenu", "RemoveAttachment", "Review", "Rewrite", "Save", "SearchContacts", "SearchMail", "Send", "SendLater", "SetAccount", "SetAlias",
 		"SetFrom", "SetModel", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "Undo", "WitInfo"}, names)
 }
@@ -474,6 +474,120 @@ func TestComposeSetAccountStale(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ch.Conflict)
 	assert.Equal(t, f.acc.ID, f.stored(t, d.ID).AccountID)
+}
+
+func TestComposeConfirmFromChecksIdentityAddress(t *testing.T) {
+	window := newFixture(t, coretest.WithoutAutoSync())
+	ctx := window.ctx(1)
+	service := window.e.Svc
+	identity, err := service.AddIdentity(ctx, window.acc.ID, core.IdentityInput{Name: "Acme", Email: "Orders@acme.example"})
+	require.NoError(t, err)
+	draft := window.draft(t, "new", 0)
+	window.c.Attach(1, draft.ID)
+	change, err := window.page.SetFrom(ctx, window.acc.ID, identity.ID, draft.Revision)
+	require.NoError(t, err)
+	require.Equal(t, identity.Email, change.FromAddress)
+	_, err = window.page.SetAlias(ctx, window.acc.ID, 99, change.Revision)
+	require.ErrorIs(t, err, core.ErrSimpleLoginOff)
+	require.NoError(t, service.RemoveIdentity(ctx, identity.ID))
+	confirmation, err := window.page.ConfirmFrom(ctx, change.Revision, change.FromAddress)
+	require.NoError(t, err)
+	require.True(t, confirmation.Conflict)
+	state, err := window.page.Latest(ctx)
+	require.NoError(t, err)
+	require.Equal(t, change.Revision+1, state.Revision)
+	assert.Equal(t, window.acc.Email, state.FromAddress)
+	assert.Equal(t, "error.stale_draft", state.FromError)
+	result, err := window.page.Send(ctx, state.Revision, "", 0)
+	require.NoError(t, err)
+	assert.NotEmpty(t, result.FromError)
+	assert.False(t, result.Sent)
+	assert.False(t, window.queued(t, draft.ID))
+}
+
+func TestComposeSendChecksConfirmedIdentity(t *testing.T) {
+	for _, attempt := range []struct {
+		name   string
+		digest string
+		at     int64
+	}{
+		{"now", "", 0},
+		{"acknowledged", "prior-warning", 0},
+		{"later", "", time.Now().Add(time.Hour).UnixMilli()},
+	} {
+		t.Run(attempt.name, func(t *testing.T) {
+			window := newFixture(t, coretest.WithoutAutoSync())
+			ctx := window.ctx(1)
+			service := window.e.Svc
+			identity, err := service.AddIdentity(ctx, window.acc.ID, core.IdentityInput{Email: "team@example.org"})
+			require.NoError(t, err)
+			draft := window.draft(t, "new", 0)
+			window.c.Attach(1, draft.ID)
+			change, err := window.page.SetFrom(ctx, window.acc.ID, identity.ID, draft.Revision)
+			require.NoError(t, err)
+			_, err = window.page.SetAlias(ctx, window.acc.ID, 99, change.Revision)
+			require.ErrorIs(t, err, core.ErrSimpleLoginOff)
+			confirmed, err := window.page.ConfirmFrom(ctx, change.Revision, identity.Email)
+			require.NoError(t, err)
+			require.False(t, confirmed.Conflict)
+			saved, err := window.page.Save(ctx, ComposeEdit{Revision: confirmed.Revision, Body: "after confirmation", To: []string{"bob@example.com"}})
+			require.NoError(t, err)
+			require.False(t, saved.Conflict)
+			require.NoError(t, service.RemoveIdentity(ctx, identity.ID))
+			stored := window.stored(t, draft.ID)
+			require.Equal(t, saved.Revision+1, stored.Revision)
+			require.Equal(t, window.acc.Email, draftFromAddress(stored))
+			sent, err := window.page.Send(ctx, saved.Revision, attempt.digest, attempt.at)
+			require.NoError(t, err)
+			require.False(t, window.queued(t, draft.ID))
+			assert.False(t, sent.Sent)
+			assert.True(t, sent.Conflict)
+			assert.Equal(t, "error.stale_draft", sent.FromError)
+			assert.Empty(t, window.done)
+			latest, err := window.page.Latest(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, window.acc.Email, latest.FromAddress)
+			assert.NotEmpty(t, latest.FromError)
+			retry, err := window.page.Send(ctx, latest.Revision, "", 0)
+			require.NoError(t, err)
+			assert.False(t, retry.Sent)
+			assert.NotEmpty(t, retry.FromError)
+			assert.Equal(t, stored, window.stored(t, draft.ID))
+		})
+	}
+}
+
+type lostFromReply struct{ Service }
+
+func (service lostFromReply) SetDraftFrom(ctx context.Context, id, account, identity, revision int64) (core.Draft, error) {
+	if _, err := service.Service.SetDraftFrom(ctx, id, account, identity, revision); err != nil {
+		return core.Draft{}, err
+	}
+	return core.Draft{}, context.DeadlineExceeded
+}
+
+func TestComposeFromLostReplyRequiresReload(t *testing.T) {
+	window := newFixture(t, coretest.WithoutAutoSync())
+	ctx := window.ctx(1)
+	other := window.e.AddAccount(t, "other@example.com")
+	draft := window.draft(t, "new", 0)
+	window.c.Attach(1, draft.ID)
+	_, err := window.page.Load(ctx)
+	require.NoError(t, err)
+	window.c.SetService(lostFromReply{window.c.svc})
+	change, err := window.page.SetFrom(ctx, other.ID, 0, draft.Revision)
+	require.NoError(t, err)
+	require.True(t, change.Conflict)
+	state, err := window.page.Latest(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, other.Email, state.FromAddress)
+	assert.Equal(t, draft.Revision+1, state.Revision)
+	require.NotEmpty(t, state.FromError)
+	result, err := window.page.Send(ctx, state.Revision, "", 0)
+	require.NoError(t, err)
+	assert.NotEmpty(t, result.FromError)
+	assert.False(t, result.Sent)
+	assert.False(t, window.queued(t, draft.ID))
 }
 
 func TestComposeSetSignature(t *testing.T) {

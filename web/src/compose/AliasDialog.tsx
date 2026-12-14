@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/button";
 import {
   Dialog,
@@ -47,34 +47,51 @@ export function AliasDialog({
   const [opts, setOpts] = useState<AliasOptions>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const generation = useRef(0);
   useEffect(() => {
     if (!open) return;
+    const current = generation.current;
+    setBusy(false);
     setError("");
     setOpts(undefined);
     options()
       .then((o) => {
+        if (current !== generation.current) return;
         setOpts(o);
         setSuffix((s) => s || o.suffixes?.[0]?.signedSuffix || "");
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((error) => {
+        if (current === generation.current)
+          setError(error instanceof Error ? error.message : String(error));
+      });
+    return () => {
+      generation.current++;
+    };
   }, [open, options]);
+  const close = () => {
+    generation.current++;
+    onClose();
+  };
   const ready = random || (prefix.trim() !== "" && suffix !== "");
   const submit = async () => {
     if (!ready || busy) return;
+    const current = generation.current;
     setBusy(true);
     setError("");
     try {
-      onCreated(await create({ random, prefix: prefix.trim(), signedSuffix: suffix, note }));
+      const alias = await create({ random, prefix: prefix.trim(), signedSuffix: suffix, note });
+      if (current !== generation.current) return;
+      onCreated(alias);
       setPrefix("");
       setNote("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (current === generation.current) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
+      if (current === generation.current) setBusy(false);
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
       <DialogContent size="md" close={t("common.close")}>
         <DialogHeader>
           <DialogTitle>{t("compose.alias.title")}</DialogTitle>
@@ -125,7 +142,7 @@ export function AliasDialog({
           {error && <p className="text-destructive text-xs">{error}</p>}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={close}>
             {t("common.cancel")}
           </Button>
           <Button disabled={!ready || busy} onClick={submit}>

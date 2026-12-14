@@ -42,9 +42,8 @@ func simpleLoginViewOf(v View) (int64, string, bool) {
 }
 
 // SetSimpleLoginMailbox sets how the SimpleLogin mailbox shows (MailboxOff,
-// MailboxAlso, the default, or MailboxOnly, whose conversations leave their
-// account's inbox and its unread count; the unified inbox keeps them, as
-// for an identity's mailbox). It reaches no server.
+// MailboxAlso, the default, or MailboxOnly, as for an identity's mailbox).
+// It reaches no server.
 func (s *Service) SetSimpleLoginMailbox(ctx context.Context, mode string) (SimpleLoginState, error) {
 	ctx, end, err := s.begin(ctx, 0)
 	if err != nil {
@@ -132,7 +131,7 @@ func slMatch(a, alias string, domains []string) (string, []any) {
 func slThreads(inboxes, alias string, domains []string) (string, []any) {
 	trust, args := slTrusted("f", domains)
 	q := "SELECT mb.thread_id FROM simplelogin_mail f JOIN messages mb ON mb.id = f.message_id WHERE " + trust +
-		" AND mb.thread_id IS NOT NULL AND EXISTS (SELECT 1 FROM message_locations lmb WHERE lmb.message_id = mb.id AND lmb.shown AND lmb.folder_id IN " + inboxes + ")"
+		" AND mb.thread_id IS NOT NULL AND " + mailboxLocation(inboxes)
 	if alias != "" {
 		q, args = q+" AND f.alias = ?", append(args, alias)
 	}
@@ -150,13 +149,12 @@ func slThread(inboxes, alias string, domains []string) (string, []any) {
 }
 
 // slThreadOf is slThread (any alias) as a correlated test of m's own
-// conversation, for a test made on each of many rows: the inbox view's
-// exclusion while the mailbox is only (mailboxThreadOf's rule).
+// conversation, for the inbox view (mailboxThreadOf's rule).
 func slThreadOf(inboxes string, domains []string) (string, []any) {
 	self, args := slMatch("m", "", domains)
 	trust, targs := slTrusted("f", domains)
 	return "(" + self + " OR EXISTS (SELECT 1 FROM messages mb JOIN simplelogin_mail f ON f.message_id = mb.id WHERE mb.thread_id = m.thread_id AND mb.id != m.id AND " +
-		trust + " AND EXISTS (SELECT 1 FROM message_locations lmb WHERE lmb.message_id = mb.id AND lmb.shown AND lmb.folder_id IN " + inboxes + ")))", append(args, targs...)
+		trust + " AND " + mailboxLocation(inboxes) + "))", append(args, targs...)
 }
 
 // simpleLoginViewCond is the listQuery of the SimpleLogin mailbox of
@@ -221,42 +219,26 @@ func (s *Service) SimpleLoginMailboxes(ctx context.Context) ([]SimpleLoginBox, e
 	for _, r := range rows.Values {
 		names[store.Str(r[0])] = store.Str(r[1])
 	}
-	accs, err := s.db.Query(ctx, `SELECT DISTINCT m.account_id FROM simplelogin_mail f JOIN messages m ON m.id = f.message_id
-		WHERE f.alias IN (SELECT email FROM simplelogin_aliases) ORDER BY m.account_id`)
+	trust, args := slTrusted("f", domains)
+	aliases, err := s.db.Query(ctx, `SELECT DISTINCT m.account_id, f.alias FROM simplelogin_mail f JOIN messages m ON m.id = f.message_id
+		WHERE `+trust+" AND "+inboxCond+" AND "+notPurgedCond+" ORDER BY m.account_id, f.alias", args...)
 	if err != nil {
 		return nil, err
 	}
 	out := []SimpleLoginBox{}
-	for _, ar := range accs.Values {
-		acc := store.Int(ar[0])
-		inboxes, err := s.inboxFolders(ctx, acc)
-		if err != nil {
-			return nil, err
+	var account int64
+	var counts mailboxCount
+	for _, row := range aliases.Values {
+		if id := store.Int(row[0]); id != account {
+			account = id
+			counts, err = s.mailboxCounts(ctx, account, mailboxRules{simpleLogin: mode, domains: domains})
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, SimpleLoginBox{AccountID: account, Unread: counts.perAlias[""]})
 		}
-		in := idList(inboxes)
-		trust, targs := slTrusted("f", domains)
-		have, err := s.db.Query(ctx, `SELECT DISTINCT f.alias FROM simplelogin_mail f JOIN messages m ON m.id = f.message_id
-			WHERE m.account_id = ? AND `+shownIn(in)+" AND "+notPurgedCond+" AND "+trust+" ORDER BY f.alias", append([]any{acc}, targs...)...)
-		if err != nil {
-			return nil, err
-		}
-		if len(have.Values) == 0 {
-			continue
-		}
-		c, err := s.mailboxCounts(ctx, acc, nil, mailboxSL{mode: mode, domains: domains}) // ADR 0052's one pass over unread inbox mail
-		if err != nil {
-			return nil, err
-		}
-		unread := c.perAlias
-		total := 0
-		for _, n := range unread {
-			total += n
-		}
-		out = append(out, SimpleLoginBox{AccountID: acc, Unread: total})
-		for _, r := range have.Values {
-			a := store.Str(r[0])
-			out = append(out, SimpleLoginBox{AccountID: acc, Alias: a, Name: names[a], Unread: unread[a]})
-		}
+		alias := store.Str(row[1])
+		out = append(out, SimpleLoginBox{AccountID: account, Alias: alias, Name: names[alias], Unread: counts.perAlias[alias]})
 	}
 	return out, nil
 }

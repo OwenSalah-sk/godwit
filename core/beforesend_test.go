@@ -262,6 +262,35 @@ func TestEditDuringCheck(t *testing.T) {
 	assert.Equal(t, 1, outboxCount(t, s))
 }
 
+func TestIdentityAddressChangedDuringSendCheck(t *testing.T) {
+	service := newMailContextService(t)
+	ctx := t.Context()
+	startTestPlugin(t, service, "checker", sendPerms, checker(`d => undefined`))
+	identity, err := service.AddIdentity(ctx, 1, IdentityInput{Email: "Orders@acme.example"})
+	require.NoError(t, err)
+	draft := sendDraft(t, service, "order")
+	draft, err = service.SetDraftFrom(ctx, draft.ID, 1, identity.ID, draft.Revision)
+	require.NoError(t, err)
+	_, err = service.UpdateIdentity(ctx, identity.ID, IdentityPatch{Name: new("Orders")})
+	require.NoError(t, err)
+	renamed, err := service.GetDraft(ctx, draft.ID)
+	require.NoError(t, err)
+	require.Equal(t, draft.Revision, renamed.Revision)
+	duringSendCheck = func() {
+		duringSendCheck = nil
+		_, err := service.UpdateIdentity(ctx, identity.ID, IdentityPatch{Email: new("sales@acme.example")})
+		require.NoError(t, err)
+	}
+	t.Cleanup(func() { duringSendCheck = nil })
+	assert.ErrorIs(t, service.SendRevision(ctx, draft.ID, draft.Revision), ErrStaleDraft)
+	current, err := service.GetDraft(ctx, draft.ID)
+	require.NoError(t, err)
+	assert.Equal(t, draft.Revision+1, current.Revision)
+	assert.Equal(t, draft.IdentityID, current.IdentityID)
+	assert.Contains(t, current.From, "sales@acme.example")
+	assert.Zero(t, outboxCount(t, service))
+}
+
 func TestBeforeSendNoPlugins(t *testing.T) {
 	s := newMailContextService(t)
 	startTestPlugin(t, s, "quiet", sendPerms, stashCtx) // no beforeSend handler

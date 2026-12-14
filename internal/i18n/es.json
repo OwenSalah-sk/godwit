@@ -81,6 +81,8 @@
   "compose_format": "Formato",
   "compose_from": "De",
   "compose_from_select": "Cuenta de envío",
+  "compose_from_failed": "No se pudo cambiar el remitente. La dirección actual es {arg1}.",
+  "compose_from_keep": "Conservar dirección original",
   "compose_signature": "Firma",
   "compose_signature_select": "Firma a usar",
   "compose_signature_none": "Sin firma",

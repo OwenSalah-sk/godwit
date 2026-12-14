@@ -81,6 +81,8 @@
   "compose_format": "Formattazione",
   "compose_from": "Da",
   "compose_from_select": "Account mittente",
+  "compose_from_failed": "Impossibile cambiare mittente. L’indirizzo attuale è {arg1}.",
+  "compose_from_keep": "Mantieni indirizzo originale",
   "compose_signature": "Firma",
   "compose_signature_select": "Firma da usare",
   "compose_signature_none": "Nessuna firma",

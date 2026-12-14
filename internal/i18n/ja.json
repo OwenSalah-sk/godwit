@@ -81,6 +81,8 @@
   "compose_format": "書式",
   "compose_from": "差出人",
   "compose_from_select": "送信アカウント",
+  "compose_from_failed": "差出人を切り替えられませんでした。現在の送信元は {arg1} です。",
+  "compose_from_keep": "元のアドレスを使う",
   "compose_signature": "署名",
   "compose_signature_select": "使用する署名",
   "compose_signature_none": "署名なし",

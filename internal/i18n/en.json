@@ -126,6 +126,15 @@
   "compose_format": "Formatting",
   "compose_from": "From",
   "compose_from_select": "Sending account",
+  "compose_from_failed": "Couldn’t switch senders. The current address is {arg1}.",
+  "@compose_from_failed": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "compose_from_keep": "Keep original address",
   "compose_signature": "Signature",
   "compose_signature_select": "Signature to use",
   "compose_signature_none": "No signature",

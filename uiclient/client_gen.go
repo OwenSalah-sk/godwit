@@ -881,10 +881,6 @@ func (cl *Client) SetDraftSignature(ctx context.Context, id int64, signatureID i
 	return call[core.Draft](cl, ctx, "SetDraftSignature", id, signatureID, revision)
 }
 
-func (cl *Client) SetDraftSimpleLoginAlias(ctx context.Context, draftID int64, aliasID int64, revision int64) (core.Draft, error) {
-	return call[core.Draft](cl, ctx, "SetDraftSimpleLoginAlias", draftID, aliasID, revision)
-}
-
 func (cl *Client) SetFlags(ctx context.Context, ids []int64, add []string, remove []string) error {
 	return callErr(cl, ctx, "SetFlags", ids, add, remove)
 }

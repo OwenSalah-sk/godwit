@@ -81,6 +81,8 @@
   "compose_format": "Formatierung",
   "compose_from": "Von",
   "compose_from_select": "Absenderkonto",
+  "compose_from_failed": "Der Absender konnte nicht gewechselt werden. Die aktuelle Adresse ist {arg1}.",
+  "compose_from_keep": "Bisherige Adresse behalten",
   "compose_signature": "Signatur",
   "compose_signature_select": "Zu verwendende Signatur",
   "compose_signature_none": "Keine Signatur",

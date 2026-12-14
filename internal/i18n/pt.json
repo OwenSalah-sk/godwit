@@ -81,6 +81,8 @@
   "compose_format": "Formatação",
   "compose_from": "De",
   "compose_from_select": "Conta de envio",
+  "compose_from_failed": "Não foi possível mudar o remetente. O endereço atual é {arg1}.",
+  "compose_from_keep": "Manter endereço original",
   "compose_signature": "Assinatura",
   "compose_signature_select": "Assinatura a usar",
   "compose_signature_none": "Sem assinatura",

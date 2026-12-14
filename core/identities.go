@@ -265,13 +265,27 @@ func (s *Service) UpdateIdentity(ctx context.Context, id int64, p IdentityPatch)
 	if err := s.checkIdentityUnique(ctx, cur.AccountID, id, in); err != nil {
 		return Identity{}, err
 	}
-	if err := s.identityWrite(ctx, cur.AccountID, id, in.IsDefault, []sqlite.Statement{{
+	stmts := []sqlite.Statement{{
 		SQL:  "UPDATE identities SET name = ?, email = ?, reply_to = ?, signature_id = ?, is_default = ?, mailbox = ? WHERE id = ?",
 		Args: []any{in.Name, in.Email, in.ReplyTo, nullID(in.SignatureID), b2i(in.IsDefault), in.Mailbox, id},
-	}}); err != nil {
+	}}
+	if in.Email != cur.Email {
+		s.editMu.Lock()
+		defer s.editMu.Unlock()
+		stmts = append(stmts, invalidateIdentityDrafts(id))
+	}
+	if err := s.identityWrite(ctx, cur.AccountID, id, in.IsDefault, stmts); err != nil {
 		return Identity{}, err
 	}
 	return s.identity(ctx, id, 0)
+}
+
+func invalidateIdentityDrafts(id int64) sqlite.Statement {
+	return sqlite.Statement{
+		SQL: `UPDATE drafts SET revision = revision + 1 WHERE identity_id = ?
+			AND NOT EXISTS (SELECT 1 FROM outbox WHERE draft_id = drafts.id)`,
+		Args: []any{id},
+	}
 }
 
 // RemoveIdentity deletes the identity. Its drafts then send as their
@@ -289,8 +303,13 @@ func (s *Service) RemoveIdentity(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
 	// Its drafts' identity_id becomes NULL (ON DELETE SET NULL).
-	return s.identityWrite(ctx, cur.AccountID, id, false, []sqlite.Statement{{SQL: "DELETE FROM identities WHERE id = ?", Args: []any{id}}})
+	return s.identityWrite(ctx, cur.AccountID, id, false, []sqlite.Statement{
+		invalidateIdentityDrafts(id),
+		{SQL: "DELETE FROM identities WHERE id = ?", Args: []any{id}},
+	})
 }
 
 // defaultIdentity is the account's default identity, nil for none.

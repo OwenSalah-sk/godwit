@@ -394,6 +394,18 @@ test("keep mine with no edit saves the loaded snapshot", async () => {
   expect(save.mock.calls[0][0]).toMatchObject({ body: "loaded", revision: 4 });
 });
 
+test("keep mine uses the headers stored by a sender switch without an extra save", async () => {
+  const save = vi.fn().mockResolvedValue({ revision: 5, conflict: false });
+  const loaded = { ...ed("loaded"), cc: ["team@x.com"], replyTo: "replies@x.com" };
+  const saver = createSaver(save, { revision: 1, snapshot: loaded });
+  const snapshot = { ...loaded, cc: ["manual@x.com"], replyTo: "", revision: 2 };
+  await saver.run(async () => ({ revision: 2, conflict: false, snapshot }));
+  expect(saver.dirty).toBe(false);
+  await saver.run(async () => ({ revision: 0, conflict: true, snapshot: loaded }));
+  expect(await saver.keepMine(4)).toBe(true);
+  expect(save).toHaveBeenCalledExactlyOnceWith({ ...snapshot, revision: 4 });
+});
+
 test("an op flushing through its own flush does not deadlock", async () => {
   const save = vi.fn().mockResolvedValue(ok);
   const s = createSaver(save);

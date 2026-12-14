@@ -81,6 +81,8 @@
   "compose_format": "格式",
   "compose_from": "发件人",
   "compose_from_select": "发件账户",
+  "compose_from_failed": "未能切换发件人。当前发件地址为 {arg1}。",
+  "compose_from_keep": "继续使用原地址",
   "compose_signature": "签名",
   "compose_signature_select": "要使用的签名",
   "compose_signature_none": "无签名",
