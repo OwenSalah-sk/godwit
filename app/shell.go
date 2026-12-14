@@ -350,9 +350,10 @@ func (a *App) mailWritten() {
 	a.trailCounts(writeCountsEvery)
 }
 
-// tick redraws once a minute, so the sync age stays current.
+// tick redraws once a minute, so the sync age stays current, unless the
+// window is out of sight (SetOffScreen).
 func (a *App) tick() {
-	if a.ticking {
+	if a.ticking || a.offScreen {
 		return
 	}
 	a.ticking = true
@@ -360,6 +361,22 @@ func (a *App) tick() {
 		a.ticking = false
 		a.tick()
 	})
+}
+
+// SetOffScreen tells the App its main window went out of sight (closed to the
+// menu bar or minimized) or came back. Out of sight, what only the screen
+// shows stops: the minute tick, which would rebuild the pages of a hidden
+// window every minute; back, the tick starts again at once. A reader's
+// shell nothing shows is the platform's to drop. UI thread.
+func (a *App) SetOffScreen(off bool) {
+	defer live.Bump() // called from the platform, outside the view's handlers
+	if a.offScreen == off {
+		return
+	}
+	a.offScreen = off
+	if !off {
+		a.tick()
+	}
 }
 
 // actionToastTime is how long a toast with an action shows unless it says,

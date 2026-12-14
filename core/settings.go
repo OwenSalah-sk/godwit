@@ -30,6 +30,18 @@ type Settings struct {
 	NoTranslate                                  []string
 	LaunchAtLogin, ShowTrayIcon, UnreadInMenuBar bool
 	UnreadOnAppIcon                              bool
+	// QuitToMenuBar is ⌘Q keeps Godwit in the menu bar (macOS): ⌘Q and the app
+	// menu's Quit hide every window and the Dock icon and leave Godwit running
+	// in the menu bar, still receiving mail, rather than quit. It holds only
+	// while the tray icon shows (the way back) and BackgroundReceive goes on
+	// after the window closes; otherwise Quit quits. Off by default.
+	QuitToMenuBar bool
+	// StartHidden is 启动时收起到菜单栏 (macOS): an interface the system opens
+	// at login (LaunchAtLogin) keeps its window closed, Godwit in the menu bar
+	// until the tray icon opens it. It holds only where the menu bar can keep
+	// Godwit (app.StartsHidden); a launch by the user opens the window. Off by
+	// default.
+	StartHidden bool
 	// BackgroundReceive is 后台收信, how long the backend keeps receiving
 	// once the interface goes: BackgroundReceiveStopOnClose,
 	// BackgroundReceiveUntilQuit (the default) or BackgroundReceiveAlways.

@@ -231,7 +231,7 @@ func TestSettings(t *testing.T) {
 			SidebarOrder: "accounts,labels,views", SidebarAccountsOpen: map[int64]bool{2: true}, SidebarFoldersClosed: map[int64][]string{2: {"Projects\x00Q4"}}, ListRowOrder: core.ListRowSubject, ReaderWidth: core.ReaderWidthWide,
 			SecurityAI: true, RuleAI: true,
 			UILanguage: "en", ReadingLanguage: "de", ReplyLanguage: "reading", NoTranslate: []string{"fr", "es"},
-			LaunchAtLogin: true, BackgroundReceive: core.BackgroundReceiveStopOnClose, ShowTrayIcon: false, UnreadInMenuBar: true,
+			LaunchAtLogin: true, BackgroundReceive: core.BackgroundReceiveStopOnClose, ShowTrayIcon: false, UnreadInMenuBar: true, QuitToMenuBar: true, StartHidden: true,
 			NotifyNewMail: false, NotifyPreview: false,
 			NotifyNewMailDisabledAccounts: map[int64]bool{2: true},
 			QuickReplies:                  true, SummaryMode: core.SummaryOpen, ThreadView: false,

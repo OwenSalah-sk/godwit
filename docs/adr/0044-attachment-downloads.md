@@ -24,7 +24,7 @@ status: proposed
   - 每个下载有自己的 `context`：取消就是取消它的 `FetchAttachmentsStream`。`App.Close` 取消全部。
   - 出错的处理同今天：流在第一个错误处停止，下载以一条错误 toast 结束；成功的保存仍然是 `reader.attachments.saved`。
 - **状态显示在附件 chip 上。** 排队中或下载中的 chip 显示转圈，悬停时可以取消；进度按文件推进（流每交出一个文件算一格）。先不做字节进度（见下面的「附件大小」）。以后需要时，给 `FetchAttachmentsStream` 加进度事件即可，0038 里已经有以 `*Stream` 形式带进度的先例。不做下载列表面板，也不做 Dock 进度条。
-- **界面隐藏后先等下载完再退出。** 主窗口隐藏满 `hiddenExitAfter` 时如果还有下载在进行，就像还开着撰写窗口时一样（`mainCloseAction`），等它结束再退出。⌘Q 会取消排队中和正在取件的下载。
+- **界面隐藏后先等下载完再退出。** 主窗口隐藏满 `hiddenExitAfter` 时如果还有下载在进行，就像还开着撰写窗口时一样（`mainCloseAction`），等它结束再退出（macOS 上界面不退出，无需等）。⌘Q 会取消排队中和正在取件的下载。
 - **拖出分两个阶段。**
   - **第一阶段（不改 mygo）：只有已在缓存里的附件能拖。**
     - 新增一个 `ui` 角色专用的方法 `CachedAttachments(ids []int64) map[int64]string`：只读，不联网，返回其中已缓存附件的缓存路径。它不更新 `last_used`，因为显示一个 chip 不算使用。

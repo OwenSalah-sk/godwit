@@ -311,6 +311,7 @@ type App struct {
 	syncedAt   time.Time           // the last successful sync; zero before one
 	syncedAtBy map[int64]time.Time // each account's last successful sync since launch
 	ticking    bool                // a minute tick redraws the sync age
+	offScreen  bool                // the main window is out of sight (SetOffScreen): hidden to the menu bar, or minimized
 
 	addAccount *onboarding // the add-account sheet; nil when closed
 	mail       *mailPage   // the Mail section

@@ -363,7 +363,9 @@ func gui(ctx context.Context, dataDir, open string) int {
 				sig.SetService(client)
 				uiLang := "" // keep the database preference authoritative over MyGo's saved locale
 				err = stErr
-				start := func() {
+				// hidden: the window starts closed, as its close leaves it
+				// (启动时收起到菜单栏, or the backend's login item on macOS).
+				start := func(hidden bool) {
 					if err != nil {
 						log.Printf("reading settings: %v; the menus use the system language", err)
 						st.ShowTrayIcon = true // the default: an unreadable preference must not take the icon away
@@ -382,6 +384,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					i18n.SetRegion(mygo.App.Region())
 
 					opts := windowOptions(runtime.GOOS, windowsBuild())
+					opts.Hidden = hidden
 					bench.configureWindow(&opts)
 					quitAsked := false // a quit closes the compose windows: their going is not the window's close
 					var mc *mainClose  // set below, before any compose window opens
@@ -484,6 +487,12 @@ func gui(ctx context.Context, dataDir, open string) int {
 							return hidesDock(runtime.GOOS, a.TrayIconShown(), windows.Count())
 						},
 						dock: plat.showInDock,
+						onAway: func(away bool) { // the main window hid (a close, ⌘Q to the menu bar) or is back
+							a.SetOffScreen(away)
+							if away {
+								plat.dropIdleBody()
+							}
+						},
 						after: func(d time.Duration, f func()) func() bool {
 							return time.AfterFunc(d, func() { a.OnUI(f) }).Stop
 						},
@@ -506,6 +515,10 @@ func gui(ctx context.Context, dataDir, open string) int {
 					})
 
 					compose := func(*mygo.MenuItem, *mygo.Window) { a.Compose() }
+					// 按 ⌘Q 保留在菜单栏: the app menu's Quit entry holds the quit back (quitmenu.go).
+					quitsToBar := app.QuitsToMenuBar(st)
+					var quitWhileToBar atomic.Bool // set by every quit; quitToMenuBar clears it
+					menuQuitClick := menuQuit(a.QuitToMenuBar, func() { quitToMenuBar(windows, &quitWhileToBar, a.OnUI, mc.close) }, mygo.App.Quit)
 					mail := &mailMenus{focused: win.IsFocused()}
 					runMenu := func(cmd app.MenuCommand) { a.OnUI(func() { a.RunMenuCommand(cmd) }) }
 					if runtime.GOOS == "darwin" { // only the macOS menu bar follows the windows
@@ -547,8 +560,8 @@ func gui(ctx context.Context, dataDir, open string) int {
 								{Role: mygo.RoleHideOthers},
 								{Role: mygo.RoleUnhide},
 								mygo.Separator(),
-								{Role: mygo.RoleQuit},
 							}
+							appMenu = append(appMenu, quitMenuItems(quitsToBar, menuQuitClick, mygo.App.Quit)...)
 							if !packaged() { // the Store updates the MSIX
 								appMenu = slices.Insert(appMenu, 3, updater.MenuItem())
 							}
@@ -603,6 +616,13 @@ func gui(ctx context.Context, dataDir, open string) int {
 						}))
 					}
 					updateMenu() // the tray is the backend's
+
+					plat.onSettings = func(st core.Settings) { // the menu's Quit entry follows the setting
+						if on := app.QuitsToMenuBar(st); on != quitsToBar {
+							quitsToBar = on
+							updateMenu()
+						}
+					}
 					mygo.App.OnLocaleChanged(func(locale string) {
 						i18n.SetLanguage(locale)
 						updateMenu()
@@ -611,11 +631,12 @@ func gui(ctx context.Context, dataDir, open string) int {
 
 					// Closing the window while the App keeps running in the background
 					// hides it; hidden for hiddenExitAfter, the interface exits, the
-					// backend staying, once no compose window is open; otherwise closing
-					// quits (mainCloseAction, mainClose). Every quit goes through
-					// quitHook: first the compose windows close, each flushing its page,
-					// then nq waits for the main window's writes (a failed or slow one
-					// asks first) and quits again. Hiding needs no save.
+					// backend staying, once no compose window is open (not on macOS:
+					// exitsHidden); otherwise closing quits (mainCloseAction, mainClose).
+					// Every quit goes through quitHook: first the compose windows close,
+					// each flushing its page, then nq waits for the main window's writes
+					// (a failed or slow one asks first) and quits again. Hiding needs no
+					// save.
 					closeApp := func() { // the App drops events from here on: the backend starts another interface for its requests
 						rctx, cancel := context.WithTimeout(ctx, time.Second)
 						defer cancel()
@@ -634,6 +655,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					hook := quitHook(windows, nq.onQuit, nq.reset, func() { a.OnUI(func() { quitAsked = false; a.QuitCancelled() }) })
 					mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 						quitAsked = true
+						quitWhileToBar.Store(true)
 						if e.SessionEnding { // no second, flushed quit when the OS ends the session
 							plat.closeBodyViews()
 						}
@@ -641,6 +663,13 @@ func gui(ctx context.Context, dataDir, open string) int {
 					})
 					a.Start(ctx)
 					a.SetForeground(win.IsFocused())
+					if hidden {
+						if a.KeepInBackground() {
+							mc.close() // off the Dock with the tray icon, which opens it (mainClose)
+						} else {
+							plat.ShowWindow() // a close would quit: nothing to start hidden for
+						}
+					}
 					bench.bindWindow(win, a)
 					if open != app.OpenWindow { // the window shows already
 						a.Open(open)
@@ -661,7 +690,8 @@ func gui(ctx context.Context, dataDir, open string) int {
 						}
 					}()
 				}
-				if backendOnlyAtLogin(wasOpenedAtLogin(), st, err) {
+				switch atLoginStart(runtime.GOOS, wasOpenedAtLogin(), st, err) {
+				case loginQuit:
 					// The backend stays under 一直继续 (StopUIBackend refuses), with its
 					// tray; unless the user opened Godwit while this one started. Their
 					// launch is queued on the main thread: decided behind it.
@@ -670,11 +700,14 @@ func gui(ctx context.Context, dataDir, open string) int {
 							mygo.App.Quit()
 							return
 						}
-						start()
+						start(false)
 					})
 					return
+				case loginHidden:
+					go mygo.RunOnMain(func() { start(len(launched) == 0) }) // the user's own launch opens the window
+					return
 				}
-				start()
+				start(false)
 			})
 		}()
 	})
@@ -743,12 +776,34 @@ func readerDeps(roles *webui.Pages, onApp func(func(*app.App)), current func(int
 	}
 }
 
-// backendOnlyAtLogin reports whether an interface the system started at
-// login is there only for the backend (一直继续, not 开机时自动启动), or for
-// a login item nothing wants any more: it quits before its window opens.
-// Settings it could not read keep the window.
-func backendOnlyAtLogin(atLogin bool, st core.Settings, err error) bool {
-	return atLogin && err == nil && !st.LaunchAtLogin
+// loginStart is what an interface the system started at login does.
+type loginStart int
+
+const (
+	loginShow   loginStart = iota // the window opens
+	loginHidden                   // the window starts closed, as its close leaves it (mainClose)
+	loginQuit                     // the interface quits before its window opens, the backend staying
+)
+
+// atLoginStart is what an interface started at login (atLogin) does under st.
+// With 开机时自动启动 the window opens, or starts closed under
+// 启动时收起到菜单栏 (app.StartsHidden, macOS). A login item there only for
+// the backend (一直继续), or one nothing wants any more, quits; on macOS the
+// backend's stays instead, closed: an interface that quit would leave the
+// backend marked "Running in Background" on the Dock (exitsHidden). Settings
+// it could not read keep the window.
+func atLoginStart(goos string, atLogin bool, st core.Settings, err error) loginStart {
+	switch {
+	case !atLogin || err != nil:
+		return loginShow
+	case !st.LaunchAtLogin && st.BackgroundReceive == core.BackgroundReceiveAlways && !exitsHidden(goos):
+		return loginHidden
+	case !st.LaunchAtLogin:
+		return loginQuit
+	case app.StartsHidden(goos, st):
+		return loginHidden
+	}
+	return loginShow
 }
 
 // quitApp quits again once the compose windows closed; tests swap it.

@@ -224,6 +224,39 @@ func (a *App) TrayIconShown() bool {
 	return a.settings.ShowTrayIcon
 }
 
+// QuitsToMenuBar reports whether st asks ⌘Q to keep Godwit in the menu bar
+// (QuitToMenuBar) and the menu bar can hold it: macOS, with the tray icon
+// showing (the way back: a user who hid it did not ask to lose the app) and
+// 后台收信 going on after the window closes. The app menu says so.
+func QuitsToMenuBar(st core.Settings) bool { return st.QuitToMenuBar && menuBarHolds(st) }
+
+// StartsHidden reports whether, on the named system, st asks an interface
+// the system opened at login to keep its window closed (StartHidden, with
+// LaunchAtLogin) and the menu bar can hold Godwit meanwhile (menuBarHoldsOn):
+// the tray icon is the way to the window. The settings offer it only then.
+func StartsHidden(system string, st core.Settings) bool {
+	return st.StartHidden && st.LaunchAtLogin && menuBarHoldsOn(system, st)
+}
+
+// menuBarHolds reports whether the menu bar can keep Godwit under st, which
+// is when 按 ⌘Q 保留在菜单栏 is offered: see QuitsToMenuBar.
+func menuBarHolds(st core.Settings) bool { return menuBarHoldsOn(goos, st) }
+
+// menuBarHoldsOn is menuBarHolds on the named system.
+func menuBarHoldsOn(system string, st core.Settings) bool {
+	return system == "darwin" && st.ShowTrayIcon && st.BackgroundReceive != core.BackgroundReceiveStopOnClose
+}
+
+// QuitToMenuBar reports whether ⌘Q and the app menu's Quit hide Godwit to
+// the menu bar rather than quit: QuitsToMenuBar, with the tray icon really
+// showing and the backend keeping on as the window closes (KeepInBackground,
+// which an enabled rule can turn on under 关窗后停止). Asked as the key is
+// pressed, on the UI thread: bounded, a backend that does not answer taken at
+// the settings' word.
+func (a *App) QuitToMenuBar() bool {
+	return QuitsToMenuBar(a.settings) && a.TrayIconShown() && a.KeepInBackground()
+}
+
 // KeepInBackground reports whether the backend keeps receiving once the
 // window closes: 后台收信 is past 关窗后停止, or an enabled rule runs in the
 // background.
