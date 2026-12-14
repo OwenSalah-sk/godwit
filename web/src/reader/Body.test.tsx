@@ -811,6 +811,10 @@ function renderedContrast(
 }
 
 test("the mixed preview preserves artwork and fallback alongside readable independent regions", async () => {
+  // jsdom sizes a 100%-wide frame at 300px and applies the fixture's narrow rules; this is the wide reader.
+  const wide = document.head.appendChild(document.createElement("style"));
+  wide.textContent = "iframe {width: 740px !important}";
+  onTestFinished(() => wide.remove());
   const input = body(1, readerMixed);
   let current = await start(input);
   const light = current.doc.querySelector(".mixed-mail")?.innerHTML;
