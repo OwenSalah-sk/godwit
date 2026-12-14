@@ -2598,3 +2598,46 @@ func TestMailListContextMenuUnsubscribe(t *testing.T) {
 		t.Fatal("reader did not restore Unsubscribe button after list-menu unsubscribe finished")
 	}
 }
+
+// Scrolled to its end, a folder's list scrolls up under the wheel. With
+// MyGo before v1.0.0-beta.13 the list, whose date headings and rows differ in
+// height, measured its offset afresh as its items ran again and put it back
+// at the end, so each notch up snapped back down (#1124).
+func TestMailListWheelUpLeavesTheBottom(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	base := h.clock.Now()
+	for i := range 60 {
+		h.put(accs[0], "INBOX", coretest.Msg(
+			"bob@example.com", "alice@example.com",
+			fmt.Sprintf("msg %03d", i), "body",
+			coretest.Date(base.Add(-time.Duration(i+10)*time.Minute)),
+		))
+	}
+	h.syncNow(accs[0])
+	inbox := h.folderOf(accs[0], "inbox")
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: inbox.ID}}) })
+	h.waitMail("the account's inbox", func() bool {
+		return h.app.route.View.FolderID == inbox.ID && len(h.items()) >= 40 && h.tt.HasText("msg 000")
+	})
+	r, ok := h.tt.Find("msg 000")
+	if !ok {
+		t.Fatal("msg 000 not shown")
+	}
+	at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	for range 20 { // past the end: the wheel stops there
+		h.tt.Wheel(at, 0, 400, false, 0)
+		h.tt.Advance(time.Second)
+	}
+	bottom := h.app.mail.main.scroll.Y()
+	if bottom < 1000 {
+		t.Fatalf("scrolled down to %v only", bottom)
+	}
+	for i := range 3 {
+		h.tt.Wheel(at, 0, -60, false, 0)
+		h.tt.Advance(time.Second)
+		h.tt.Frame()
+		if y, want := h.app.mail.main.scroll.Y(), bottom-60*float32(i+1); y > want+1 {
+			t.Fatalf("notch %d up from the end: scroll.Y = %v, want %v", i+1, y, want)
+		}
+	}
+}
