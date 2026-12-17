@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $Path = (Resolve-Path -LiteralPath $Path).Path
 
 Invoke-ArtifactSigning -Endpoint 'https://eus.codesigning.azure.net/' `
-    -CodeSigningAccountName 'BARANWANG' -CertificateProfileName 'Godwit' -Files $Path `
+    -CodeSigningAccountName 'BARANWANG' -CertificateProfileName 'BaranwangLtd' -Files $Path `
     -FileDigest SHA256 -TimestampRfc3161 'http://timestamp.acs.microsoft.com' -TimestampDigest SHA256 `
     -ExcludeEnvironmentCredential -ExcludeManagedIdentityCredential -ExcludeInteractiveBrowserCredential
 
