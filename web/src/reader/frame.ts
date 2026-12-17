@@ -1,3 +1,4 @@
+import { isMyGo, runtime } from "mygo-runtime";
 import type { ReaderBody, Theme } from "@/mygo";
 import { imageSources } from "@/shared/imageURL";
 import { parse } from "./dark";
@@ -566,18 +567,37 @@ const plainCSS = (t: Theme, scheme: string) => {
   return `${pre}${rule(fg(t.light))}${dark ? `@media (prefers-color-scheme:dark){${dark}}` : ""}`;
 };
 
+// WebKitGTK selects text in GTK's accent colour, which some desktops leave black, so selection is
+// invisible on a dark page (#1113). There, a dark page selects in the theme's primary colour; macOS
+// and Windows keep their native selection. Ours comes before the mail's styles at the lowest
+// specificity, so a mail's own ::selection still wins.
+const onWebKitGTK = () => isMyGo() && runtime().platform === "linux";
+
+const selectionCSS = (t: Theme, scheme: string) => {
+  const rule = `::selection{background:color-mix(in srgb,${color(t.dark?.["--primary"]) || "#3584e4"} 40%,transparent)}`;
+  if (scheme === "dark") return rule;
+  if (scheme === "light dark") return `@media (prefers-color-scheme:dark){${rule}}`;
+  return "";
+};
+
 /**
  * The srcdoc of a body's iframe: the CSP meta first, then our style, then the body (already
  * sanitized by Go; plain text escaped and linked here, plainHTML) in #godwit-body. The theme gives plain text its colour
- * and both kinds the body font size.
+ * and both kinds the body font size; on Linux (linux), a dark page's selection colour too.
  */
-export function buildSrcdoc(b: ReaderBody, t: Theme, systemDark = false): string {
+export function buildSrcdoc(
+  b: ReaderBody,
+  t: Theme,
+  systemDark = false,
+  linux = onWebKitGTK(),
+): string {
   const html = b.html !== "";
   const scheme = frameScheme(b, t, systemDark);
   const css =
     frameCSS +
     base(size(t.bodyFontSize), html ? "normal" : "1.5") +
-    (html ? htmlCSS(t, scheme) : plainCSS(t, scheme));
+    (html ? htmlCSS(t, scheme) : plainCSS(t, scheme)) +
+    (linux ? selectionCSS(t, scheme) : "");
   const dark = isDark(t, systemDark);
   const auto = html && dark && !hasDarkStyles(b);
   const cls =

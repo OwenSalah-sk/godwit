@@ -286,6 +286,36 @@ test("plain text in system mode follows the appearance", () => {
   expect(css).toMatch(/@media \(prefers-color-scheme: ?dark\)\{[^}]*\{[^}]*oklch\(0\.985 0 0\)/);
 });
 
+// #1113: WebKitGTK selects in GTK's accent colour, black on some desktops, so a dark page needs its own.
+test("a dark page on Linux selects in the theme's primary colour", () => {
+  const dark = { "--foreground": "oklch(0.985 0 0)", "--primary": "rgb(229 229 229 / 1)" };
+  const sel = (b: ReaderBody, mode: string, sys = false, linux = true) =>
+    (styles(parse(buildSrcdoc(b, theme({ mode, dark }), sys, linux))).match(
+      /(@media ?\(prefers-color-scheme:dark\)\{)?::selection\{[^}]*\}/,
+    ) ?? [""])[0];
+  const html = body();
+  const plain = body({ html: "", plain: "x" });
+  expect(sel(html, "dark")).toBe(
+    "::selection{background:color-mix(in srgb,rgb(229 229 229 / 1) 40%,transparent)}",
+  );
+  expect(sel(html, "system", true)).toMatch(/^::selection/);
+  expect(sel(plain, "dark")).toMatch(/^::selection/);
+  expect(sel(plain, "system")).toMatch(/^@media ?\(prefers-color-scheme:dark\)\{::selection/);
+  // a light page, and macOS/Windows, keep the native selection
+  expect(sel(html, "light")).toBe("");
+  expect(sel(html, "system", false)).toBe("");
+  expect(sel(plain, "light")).toBe("");
+  expect(sel(html, "dark", false, false)).toBe("");
+  // without a primary colour, a visible blue; the mail's own ::selection comes later and wins
+  const own = body({ html: "<style>::selection{background:red}</style><p>x</p>" });
+  const doc = parse(buildSrcdoc(own, theme({ mode: "dark" }), false, true));
+  expect(styles(doc)).toContain("#3584e4 40%");
+  const sheets = [...doc.querySelectorAll("style")].map((e) => e.textContent ?? "");
+  expect(sheets.findIndex((c) => c.includes("background:red"))).toBeGreaterThan(
+    sheets.findIndex((c) => c.includes("::selection")),
+  );
+});
+
 test("plain text is transparent in the theme's colour scheme", () => {
   const plain = body({ html: "", plain: "x" });
   const css = (m: string) => styles(parse(buildSrcdoc(plain, theme({ mode: m }))));
