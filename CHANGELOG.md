@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.47.0](https://github.com/godwit-email/godwit/compare/v1.46.0...v1.47.0) (2026-12-17)
+
+
+### Features
+
+* **macos:** stay in the menu bar on ⌘Q, at login and when hidden ([#1076](https://github.com/godwit-email/godwit/issues/1076)) ([@ragokan](https://github.com/ragokan)) ([69fb0c3](https://github.com/godwit-email/godwit/commit/69fb0c32436349fcab4bc0de89a5273d4c9ad9d9))
+* **reader:** translate mail subjects with the body ([#1110](https://github.com/godwit-email/godwit/issues/1110)) ([@baranwang](https://github.com/baranwang)) ([4b236c1](https://github.com/godwit-email/godwit/commit/4b236c10569bca7b4fa2726ef7e61610f42e5005))
+
+
+### Bug Fixes
+
+* **compose:** keep a group taken out of Cc out after switching to a SimpleLogin alias ([#1092](https://github.com/godwit-email/godwit/issues/1092)) ([@baranwang](https://github.com/baranwang)) ([2df72c8](https://github.com/godwit-email/godwit/commit/2df72c80375a42fc75c39ef010e0f07cb259defd)), refs [#1081](https://github.com/godwit-email/godwit/issues/1081)
+* **compose:** switch account and bind a SimpleLogin alias in one write ([#1097](https://github.com/godwit-email/godwit/issues/1097)) ([@baranwang](https://github.com/baranwang)) ([c50dd73](https://github.com/godwit-email/godwit/commit/c50dd7375489318c0dafa75410a89bf679236aff)), refs [#1080](https://github.com/godwit-email/godwit/issues/1080)
+* **contacts:** decode sender names in any charset ([#1117](https://github.com/godwit-email/godwit/issues/1117)) ([@baranwang](https://github.com/baranwang)) ([df35b7f](https://github.com/godwit-email/godwit/commit/df35b7fc693b8dd245bd2eb46f8ff8e634ec0457))
+* **drafts:** list drafts a page at a time over the Local API ([#1095](https://github.com/godwit-email/godwit/issues/1095)) ([@baranwang](https://github.com/baranwang)) ([3522124](https://github.com/godwit-email/godwit/commit/352212403fd142ca5dd3d17532e11d934d63a8d3))
+* **kit:** draw a page laid out unseen on linux ([#1116](https://github.com/godwit-email/godwit/issues/1116)) ([@baranwang](https://github.com/baranwang)) ([2e29765](https://github.com/godwit-email/godwit/commit/2e29765105ae2783a0d5bdb94ffc05071763c46e))
+* **mail:** recognize a chinese authorization code in sign-in mail ([#1130](https://github.com/godwit-email/godwit/issues/1130)) ([@baranwang](https://github.com/baranwang)) ([a5298c2](https://github.com/godwit-email/godwit/commit/a5298c2d47f3396a90d2836b5a9cc7ae91f861db)), refs [#1128](https://github.com/godwit-email/godwit/issues/1128)
+* **mcp:** invalidate send confirmation when its sender changes ([#1098](https://github.com/godwit-email/godwit/issues/1098)) ([@baranwang](https://github.com/baranwang)) ([411fd9d](https://github.com/godwit-email/godwit/commit/411fd9df0ec7882304d6c1c847574ce5adb60d4a)), refs [#1082](https://github.com/godwit-email/godwit/issues/1082)
+* **mcp:** show the send confirmation as it will be mailed ([#1084](https://github.com/godwit-email/godwit/issues/1084)) ([#1099](https://github.com/godwit-email/godwit/issues/1099)) ([@baranwang](https://github.com/baranwang)) ([bcd6d18](https://github.com/godwit-email/godwit/commit/bcd6d18658736f3e92896709986d09c803adb3d6))
+* **notify:** gather a batch of new mail into one notification on windows ([#1120](https://github.com/godwit-email/godwit/issues/1120)) ([@baranwang](https://github.com/baranwang)) ([3bc6f86](https://github.com/godwit-email/godwit/commit/3bc6f860e494583dfb7b26c3abd0efb6385270c2))
+* **reader:** don't save a rebuilt copy when the original can't be read ([#1096](https://github.com/godwit-email/godwit/issues/1096)) ([@baranwang](https://github.com/baranwang)) ([71d2c88](https://github.com/godwit-email/godwit/commit/71d2c8893a93adfeca63329c625b59c844cd2288)), refs [#1085](https://github.com/godwit-email/godwit/issues/1085)
+* **reader:** keep an existing file when a single attachment save fails ([#1086](https://github.com/godwit-email/godwit/issues/1086)) ([#1094](https://github.com/godwit-email/godwit/issues/1094)) ([@baranwang](https://github.com/baranwang)) ([e308ad8](https://github.com/godwit-email/godwit/commit/e308ad8806d05152d7373a5ecba5bd50780ee966))
+* **reader:** select text visibly on a dark page on linux ([#1134](https://github.com/godwit-email/godwit/issues/1134)) ([@baranwang](https://github.com/baranwang)) ([1327101](https://github.com/godwit-email/godwit/commit/1327101524752787db9e0e430c257fb48c3a8d97)), refs [#1113](https://github.com/godwit-email/godwit/issues/1113)
+* **reader:** stream attachment downloads to disk, lifting the 25 MiB limit ([#1102](https://github.com/godwit-email/godwit/issues/1102)) ([#1107](https://github.com/godwit-email/godwit/issues/1107)) ([@baranwang](https://github.com/baranwang)) ([5547dd5](https://github.com/godwit-email/godwit/commit/5547dd5889023d4774cb9eceecc1c4acb9cd71fb))
+* **rpc:** retry replacing a token file that a reader holds open on windows ([#1119](https://github.com/godwit-email/godwit/issues/1119)) ([@baranwang](https://github.com/baranwang)) ([a87be56](https://github.com/godwit-email/godwit/commit/a87be560b256762676e5bbbec9eafc8aa4df7cfd))
+* **settings:** prevent Add AI Service flicker and accidental dismissal ([#1093](https://github.com/godwit-email/godwit/issues/1093)) (@ZRdRy) ([ab11e4d](https://github.com/godwit-email/godwit/commit/ab11e4db84d4b3df0257d6e072c026ec743ba7a4))
+* **simplelogin:** check the draft revision before making contacts ([#1100](https://github.com/godwit-email/godwit/issues/1100)) ([@baranwang](https://github.com/baranwang)) ([5cb22a4](https://github.com/godwit-email/godwit/commit/5cb22a48d6bf18c6d83359c9d1717d8e33d4b74b)), refs [#1083](https://github.com/godwit-email/godwit/issues/1083)
+* **sync:** let folders swap names in one batch ([#1091](https://github.com/godwit-email/godwit/issues/1091)) ([@baranwang](https://github.com/baranwang)) ([790ad77](https://github.com/godwit-email/godwit/commit/790ad7703f8dca6fab04128ec2a0e39cbe69afb4)), refs [#1087](https://github.com/godwit-email/godwit/issues/1087)
+
+
+### Performance Improvements
+
+* **core:** wake and query less while the backend idles ([#1079](https://github.com/godwit-email/godwit/issues/1079)) ([@ragokan](https://github.com/ragokan)) ([d75bcc7](https://github.com/godwit-email/godwit/commit/d75bcc74db23bad26a9da8de1042c2ca31f1b91c))
+* **imap:** skip unchanged folders via CONDSTORE and LIST-STATUS ([#1106](https://github.com/godwit-email/godwit/issues/1106)) ([@seanodonnell](https://github.com/seanodonnell)) ([f29f20c](https://github.com/godwit-email/godwit/commit/f29f20cc19018f385aae05241935e8bee99277e5))
+
 ## [1.46.0](https://github.com/godwit-email/godwit/compare/v1.45.1...v1.46.0) (2026-12-12)
 
 

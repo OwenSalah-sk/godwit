@@ -11,7 +11,7 @@ if (Boolean(provisioningProfile) !== Boolean(entitlements)) {
 export default {
   name: "Godwit",
   identifier: "email.godwit.app",
-  version: "1.46.0", // x-release-please-version
+  version: "1.47.0", // x-release-please-version
   copyright: "© 2026 The Godwit Authors",
   icon: "assets/icon.png",
   // Godwit as the mail app: macOS's Info.plist and Linux's desktop entry offer it

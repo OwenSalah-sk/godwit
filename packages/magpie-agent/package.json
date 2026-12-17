@@ -1,6 +1,6 @@
 {
   "name": "@godwit/magpie-agent",
-  "version": "1.46.0",
+  "version": "1.47.0",
   "description": "Connect Godwit to magpie: its models, MCP servers, skills and instructions",
   "license": "Apache-2.0",
   "type": "module",

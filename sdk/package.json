@@ -1,6 +1,6 @@
 {
   "name": "@godwit/sdk",
-  "version": "1.46.0",
+  "version": "1.47.0",
   "description": "Types for Godwit plugins",
   "license": "Apache-2.0",
   "repository": {
