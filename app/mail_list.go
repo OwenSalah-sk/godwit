@@ -2354,7 +2354,7 @@ func (p *mailPage) resultWho(it mailItem) string {
 	return it.Who
 }
 
-// resultRow is a search result: no unread gutter, the subject and the start
+// resultRow is a search result: the subject and the start
 // of the text with the matches marked, and the folder it is in.
 func (p *mailPage) resultRow(it mailItem) ui.Element {
 	c := ui.Current()
@@ -2363,9 +2363,9 @@ func (p *mailPage) resultRow(it mailItem) ui.Element {
 	col := ui.Column().Group().Style(style.Padding(th.Space(2.5), th.Space(2)))
 	return col.Children(func() {
 		who := p.resultWho(it)
-		withAvatar(who, p.itemAvatar(it), func() {
+		withAvatarUnread(who, p.itemAvatar(it), it.Unread, func() {
 			ui.Row().Style(style.Gap(th.Space(1.5)), style.Align(style.Center)).Children(func() {
-				ui.Text(who).Style(style.FontWeight(500), style.SingleLine(true), style.Shrink(1)) // the lead line, as a list row's
+				ui.Text(who).Style(style.FontWeight(it.rowWeight(500)), style.SingleLine(true), style.Shrink(1))
 				securityIcon(p.a.settings, it.Security)
 				ui.Spacer()
 				p.star(it, func() { p.batch("toggle_star", []mailItem{it}) })
@@ -2378,7 +2378,7 @@ func (p *mailPage) resultRow(it mailItem) ui.Element {
 			if subject == "" {
 				subject = i18n.T("mail.no_subject")
 			}
-			marked(subject, q).Style(style.SingleLine(true))
+			marked(subject, q).Style(style.FontWeight(it.rowWeight(400)), style.SingleLine(true))
 			if it.Snippet != "" {
 				marked(it.Snippet, q).Style(style.FontSize(t.Text.Xs), style.TextColor(t.Muted), style.SingleLine(true))
 			}
@@ -2624,33 +2624,39 @@ func withAvatar(who string, img ui.ImageSource, lines func()) {
 	withAvatarUnread(who, img, 0, lines)
 }
 
-// withAvatarUnread is withAvatar with an unread badge pinned to the avatar's
-// top-left corner when unread > 0, keeping avatars aligned to the list's 16 px axis.
+// Distinguish unread mail by weight as well as color, in either row order.
+func (it mailItem) rowWeight(read style.Weight) style.Weight {
+	if it.Unread > 0 {
+		return 700
+	}
+	return read
+}
+
+// Draw the unread stripe in the existing gutter so marking mail read never
+// moves its avatar or text. Keep the unread count available to screen readers.
 func withAvatarUnread(who string, img ui.ImageSource, unread int, lines func()) {
 	c := ui.Current()
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	ui.Row().Style(style.Gap(th.Space(2.5))).Children(func() {
+		if unread > 0 {
+			ui.Box().Style(style.Position(style.Absolute), style.Left(-th.Space(2)), style.Top(0), style.Bottom(0),
+				style.Width(th.Space(1)), style.Radius(th.Space(0.5)), style.Background(t.Unread)).
+				PassThrough(true).Label(i18n.Tf("mail.row.unread", unread))
+		}
 		ui.Box().Style(style.AlignSelf(style.Start), style.NoShrink(true)).Children(func() {
 			kit.AvatarImage(who, img).Label("").Role(ui.RoleNone)
-			if unread > 0 {
-				ui.Box().Style(style.Position(style.Absolute), style.Left(-th.Space(1.25)), style.Top(-th.Space(1.25)), style.Radius(th.Space(1.5)), style.Background(t.Unread), style.BorderWidth(th.Space(0.5)), style.BorderColor(t.Background)).Style(style.Width(th.Space(3)), style.Height(th.Space(3))).
-					Label(i18n.Tf("mail.row.unread", unread))
-			}
 		})
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(th.Space(0.5))).Children(lines)
 	})
 }
 
 // row is one thread or message: who, when, the subject and the start of the
-// text beside the sender's avatar; unread ones in the foreground, with a corner
-// dot on the avatar that says how many are unread to assistive technology.
+// text beside the sender's avatar.
 // toggleStar is its star's action, nil for a row that only shows (star).
 func (p *mailPage) row(it mailItem, toggleStar func()) ui.Element {
 	c := ui.Current()
 	t := theme.Of()
 	th, small := ui.Untrack(c.Theme), t.Text.Xs
-	// The lead line is medium and the line under it regular, read or not:
-	// read mail steps both a shade down, as the design's rows.
 	ink := t.Subdued
 	if it.Unread > 0 {
 		ink = t.Foreground
@@ -2664,8 +2670,8 @@ func (p *mailPage) row(it mailItem, toggleStar func()) ui.Element {
 			}
 			subjectFirst := p.a.settings.ListRowOrder == core.ListRowSubject
 			// who is who the mail is with, its count and security mark: the line's lead, or its second line.
-			who := func(weight int) {
-				ui.Text(it.Who).Style(style.FontWeight(style.Weight(weight)), style.TextColor(ink), style.SingleLine(true), style.Shrink(1))
+			who := func(weight style.Weight) {
+				ui.Text(it.Who).Style(style.FontWeight(it.rowWeight(weight)), style.TextColor(ink), style.SingleLine(true), style.Shrink(1))
 				if it.Thread && it.Count > 1 { // how many messages the conversation holds, a plain count as the sidebar's
 					kit.Text(strconv.Itoa(it.Count), small).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true)).Label(i18n.Tf("reader.thread_count", it.Count))
 				}
@@ -2673,7 +2679,7 @@ func (p *mailPage) row(it mailItem, toggleStar func()) ui.Element {
 			}
 			ui.Row().Style(style.Gap(th.Space(1.5)), style.Align(style.Center)).Children(func() {
 				if subjectFirst {
-					ui.Text(subject).Style(style.FontWeight(500), style.TextColor(ink), style.SingleLine(true), style.Shrink(1))
+					ui.Text(subject).Style(style.FontWeight(it.rowWeight(500)), style.TextColor(ink), style.SingleLine(true), style.Shrink(1))
 				} else {
 					who(500)
 				}
@@ -2687,7 +2693,7 @@ func (p *mailPage) row(it mailItem, toggleStar func()) ui.Element {
 			if subjectFirst {
 				ui.Row().Style(style.Gap(th.Space(1.5)), style.Align(style.Center)).Children(func() { who(400) })
 			} else {
-				ui.Text(subject).Style(style.TextColor(ink), style.SingleLine(true))
+				ui.Text(subject).Style(style.FontWeight(it.rowWeight(400)), style.TextColor(ink), style.SingleLine(true))
 			}
 			icon, line, due, overdue := rowStatus(p.a.clock.Now(), it)
 			if line != "" || due != "" {
