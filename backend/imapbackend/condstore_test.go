@@ -69,6 +69,7 @@ type condstoreServer struct {
 	plainLists       int
 	rejectListStatus bool
 	omitStatus       string
+	attrs            map[string]string // a folder's SPECIAL-USE attribute, as LIST shows it
 	skip             map[uint32]int
 	skipBody         map[uint32]int
 	onSearch         func()
@@ -128,7 +129,14 @@ func (s *condstoreServer) serve(c net.Conn) {
 		case "LOGIN":
 			fmt.Fprintf(c, "%s OK [CAPABILITY %s] logged in\r\n", tag, s.caps)
 		case "LIST":
-			wantStatus := strings.Contains(strings.ToUpper(line), "RETURN (STATUS")
+			// Like Gmail, an extended LIST shows SPECIAL-USE attributes only
+			// when its RETURN options ask for them (RFC 6154 §2 allows it).
+			ret := ""
+			if i := strings.Index(strings.ToUpper(line), " RETURN ("); i >= 0 {
+				ret = strings.ToUpper(line[i:])
+			}
+			wantStatus := strings.Contains(ret, "STATUS")
+			specialUse := ret == "" || strings.Contains(ret, "SPECIAL-USE")
 			s.mu.Lock()
 			if wantStatus {
 				s.listStatus++
@@ -142,7 +150,11 @@ func (s *condstoreServer) serve(c net.Conn) {
 			}
 			for _, name := range s.order {
 				mf := s.folders[name]
-				fmt.Fprintf(c, "* LIST () \"/\" %q\r\n", name)
+				attrs := ""
+				if specialUse {
+					attrs = s.attrs[name]
+				}
+				fmt.Fprintf(c, "* LIST (%s) \"/\" %q\r\n", attrs, name)
 				if wantStatus && name != s.omitStatus {
 					fmt.Fprintf(c, "* STATUS %q (MESSAGES %d UIDNEXT %d UIDVALIDITY %d HIGHESTMODSEQ %d)\r\n",
 						name, len(mf.msgs), mf.uidnext, mf.validity, mf.modseq)
@@ -458,6 +470,48 @@ func TestCondStoreListStatusSync(t *testing.T) {
 	}
 }
 
+// A full round's LIST-STATUS asks for SPECIAL-USE attributes: Gmail leaves
+// them out of an extended LIST otherwise, and its [Gmail]/Bin, whose name
+// says nothing, lost the trash role, so deleting its mail failed.
+func TestCondStoreListStatusKeepsSpecialUse(t *testing.T) {
+	srv := startCondStoreServer(t, "IMAP4rev1 UIDPLUS UNSELECT CONDSTORE LIST-STATUS SPECIAL-USE", []string{"INBOX", "[Gmail]/Bin", "[Gmail]/Starred"}, map[string]*mockFolder{
+		"INBOX":           {validity: 1, uidnext: 2, modseq: 5, msgs: []mockMsg{{uid: 1, modseq: 5}}},
+		"[Gmail]/Bin":     {validity: 2, uidnext: 2, modseq: 5, msgs: []mockMsg{{uid: 1, modseq: 5}}},
+		"[Gmail]/Starred": {validity: 3, uidnext: 2, modseq: 5, msgs: []mockMsg{{uid: 1, modseq: 5}}},
+	})
+	srv.attrs = map[string]string{"[Gmail]/Bin": `\Trash`, "[Gmail]/Starred": `\Flagged`}
+	recv := New(Config{
+		Host: "127.0.0.1", Port: srv.ln.Addr().(*net.TCPAddr).Port, Security: conn.None,
+		Credentials: func(context.Context) (backend.Credentials, error) {
+			return backend.Credentials{Username: "alice", Password: "secret"}, nil
+		},
+	})
+	defer recv.Close()
+
+	roles := map[backend.FolderRef]backend.Role{}
+	_, err := recv.Sync(context.Background(), backend.SyncRequest{
+		Folders:      map[backend.FolderRef]backend.FolderState{},
+		Window:       backend.Window{Newest: 2000},
+		HeaderFields: []string{"MESSAGE-ID"},
+		Local:        &fakeLocal{held: map[backend.FolderRef]map[backend.MessageRef]string{}},
+	}, func(p backend.Page) error {
+		for _, ch := range p.Changes {
+			if fu, ok := ch.(backend.FolderUpdated); ok {
+				roles[fu.Ref] = fu.Role
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	if srv.listStatus != 1 || srv.plainLists != 0 {
+		t.Fatalf("want the roles from LIST-STATUS alone: listStatus=%d plainLists=%d", srv.listStatus, srv.plainLists)
+	}
+	if roles["[Gmail]/Bin"] != backend.RoleTrash || roles["[Gmail]/Starred"] != backend.RoleFlagged {
+		t.Fatalf("roles = %v, want [Gmail]/Bin trash and [Gmail]/Starred flagged", roles)
+	}
+}
 func TestCondStoreWithoutListStatusUsesStatus(t *testing.T) {
 	srv := startCondStoreServer(t, "IMAP4rev1 UIDPLUS CONDSTORE", []string{"INBOX", "Archive"}, map[string]*mockFolder{
 		"INBOX":   {validity: 1, uidnext: 2, modseq: 5, msgs: []mockMsg{{uid: 1, flags: "", modseq: 5}}},

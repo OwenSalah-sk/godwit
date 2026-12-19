@@ -68,6 +68,7 @@ type syncer struct {
 	gmail      bool
 	condstore  bool
 	listStatus bool
+	specialUse bool
 	section    *imap.FetchItemBodySection
 	page       int
 	budget     int // range backfill pages left this round
@@ -126,6 +127,7 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 		gmail:      caps.Has(GmailFeature),
 		condstore:  caps.Has(imap.CapCondStore),
 		listStatus: caps.Has(imap.CapListStatus) || caps.Has(imap.CapIMAP4rev2),
+		specialUse: caps.Has(imap.CapSpecialUse),
 		page:       cmp.Or(req.PageSize, pageSize), budget: math.MaxInt,
 		section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, HeaderFields: req.HeaderFields, Peek: true},
 	}
@@ -225,7 +227,10 @@ func allKnown(only []backend.FolderRef, known map[backend.FolderRef]backend.Fold
 func (s *syncer) folders(ctx context.Context) ([]*folder, error) {
 	var opts *imap.ListOptions
 	if s.condstore && s.listStatus && s.req.Only == nil {
-		opts = &imap.ListOptions{ReturnStatus: statusItems()}
+		// An extended LIST need not show SPECIAL-USE attributes unless asked
+		// (RFC 6154 §2), and Gmail's does not: its [Gmail]/Bin, All Mail,
+		// Sent Mail and Starred would lose their roles.
+		opts = &imap.ListOptions{ReturnStatus: statusItems(), ReturnSpecialUse: s.specialUse}
 	}
 	list, err := s.c.List("", "*", opts).Collect()
 	if err != nil && opts != nil {
