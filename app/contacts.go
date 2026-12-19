@@ -424,24 +424,27 @@ func (p *contactsPage) listView() {
 		return contactLine{}, false
 	}
 	listLines := ui.NewMemoFunc(lines.Get, sameKeys(contactLine.key))
-	l := kit.List(listLines, contactLine.key, func(cl contactLine, _ ui.ListRow) {
-		if cl.head != "" {
-			kit.Text(cl.head, t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Background(t.Background),
-				style.Padding(th.Space(2), th.Space(2.5), th.Space(0.5), th.Space(2)))
-			return
-		}
-		k := cl.key()
-		live.On(func() string {
-			x, _ := byKey(lines.Get(), k)
-			return fmt.Sprint(x.ct, contactAllBlocked(p.a, x.ct), p.avatar(x.ct) != nil)
-		}, func(string) {
-			if x, ok := byKey(lines.Peek(), k); ok { // made anew as the key changes
-				p.row(x.ct)
+	// The empty state goes over the list, not in it, as the mail list's: in an
+	// empty list it collapses to nothing once the list's items change (#1160).
+	var l *ui.ListElement[contactLine, string]
+	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		l = kit.List(listLines, contactLine.key, func(cl contactLine, _ ui.ListRow) {
+			if cl.head != "" {
+				kit.Text(cl.head, t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Background(t.Background),
+					style.Padding(th.Space(2), th.Space(2.5), th.Space(0.5), th.Space(2)))
+				return
 			}
-		})
-	}).Header(func(cl contactLine) bool { return cl.head != "" }).Select(sel).
-		Style(style.Grow(1), style.Padding(0, th.Space(2)), style.Gap(theme.Stroke))
-	l.Children(func() {
+			k := cl.key()
+			live.On(func() string {
+				x, _ := byKey(lines.Get(), k)
+				return fmt.Sprint(x.ct, contactAllBlocked(p.a, x.ct), p.avatar(x.ct) != nil)
+			}, func(string) {
+				if x, ok := byKey(lines.Peek(), k); ok { // made anew as the key changes
+					p.row(x.ct)
+				}
+			})
+		}).Header(func(cl contactLine) bool { return cl.head != "" }).Select(sel).
+			Style(style.Grow(1), style.Padding(0, th.Space(2)), style.Gap(theme.Stroke))
 		live.On(func() string {
 			switch {
 			case len(p.shown()) > 0 || p.read.loading:

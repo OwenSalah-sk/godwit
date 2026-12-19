@@ -480,3 +480,9 @@ func TestContactMailRowsShowState(t *testing.T) {
 	h.until("the row with its state", func() bool { _, ok := h.tt.Find(label); return ok })
 	h.see(i18n.T("mail.unified.starred"))
 }
+
+func TestContactsEmptyStaysWhole(t *testing.T) {
+	h, _ := mailHarness(t, nil, "alice@example.com")
+	h.navigate(Route{Page: PageContacts})
+	h.emptyWhole(i18n.T("contacts.empty"), func() { h.app.pages[PageContacts].(*contactsPage).load() })
+}

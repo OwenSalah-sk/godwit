@@ -38,21 +38,24 @@ func (p *mailPage) draftsView() {
 	}
 	kit.Text(live.F(title), t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Padding(th.Space(3), th.Space(4), th.Space(2), th.Space(4)))
 	drafts := ui.NewMemoFunc(live.F(func() []core.Draft { return slices.Clone(p.drafts) }), sameKeys(func(d core.Draft) int64 { return d.ID }))
-	kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
-		// made anew as the draft or what is worked out of it changes
-		live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
-			d := p.draftByID(d.ID)
-			p.draftRow(d)
-			r.Element().ContextMenu(func(m *ui.Menu) {
-				m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
-					defer live.Bump()
-					p.deleteDraft(d.ID)
+	// The empty state goes over the list, not in it, as the mail list's: in an
+	// empty list it collapses to nothing once the list's items change (#1160).
+	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
+			// made anew as the draft or what is worked out of it changes
+			live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
+				d := p.draftByID(d.ID)
+				p.draftRow(d)
+				r.Element().ContextMenu(func(m *ui.Menu) {
+					m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
+						defer live.Bump()
+						p.deleteDraft(d.ID)
+					})
 				})
 			})
-		})
-	}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
-		RowStyle(style.Padding(th.Space(2.5), th.Space(2))).
-		Style(style.Grow(1), style.Padding(0, th.Space(2))).Children(func() {
+		}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
+			RowStyle(style.Padding(th.Space(2.5), th.Space(2))).
+			Style(style.Grow(1), style.Padding(0, th.Space(2)))
 		live.Show(func() bool { return len(p.drafts) == 0 && !p.list.loading }, func() {
 			listEmpty(kit.EmptyOpts{Icon: "file-pen", Title: i18n.T("mail.empty")})
 		})

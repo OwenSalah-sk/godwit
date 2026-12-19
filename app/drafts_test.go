@@ -361,3 +361,34 @@ func TestDraftChangedReachesItsWindow(t *testing.T) {
 		}
 	}
 }
+
+// emptyWhole checks that the empty state text has a size, not collapsed at the list's
+// edge, and keeps its place through the list's later reads (#1160).
+func (h *harness) emptyWhole(text string, read func()) {
+	h.t.Helper()
+	h.see(text)
+	h.tt.Frame()
+	first, ok := h.tt.Find(text)
+	if !ok || first.W < 1 || first.H < 1 {
+		h.t.Fatalf("%s at %+v, want it whole", text, first)
+	}
+	for range 2 {
+		h.post(read)
+		h.advance(refreshEvery)
+		h.see(text)
+		h.tt.Frame()
+		if b, _ := h.tt.Find(text); b != first {
+			h.t.Fatalf("%s at %+v after a read, want it still at %+v", text, b, first)
+		}
+	}
+}
+
+func TestDraftsEmptyStaysWhole(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	if err := h.env.IMAP(accs[0].ID).User.Create("Drafts", nil); err != nil {
+		t.Fatal(err)
+	}
+	h.syncNow(accs[0])
+	h.navigate(Route{Page: PageMail, View: core.View{FolderID: h.folderOf(accs[0], "drafts").ID}})
+	h.emptyWhole(i18n.T("mail.empty"), func() { h.app.mail.reload() })
+}
