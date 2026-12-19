@@ -286,6 +286,9 @@ type SyncRequest struct {
 	// TextParts picks the parts of a structure whose text a sync stores.
 	TextParts func(*Part) []PartRef
 	Local     Local
+	// FolderProgress is optional. Sequential receivers call it before each
+	// folder, with the number already visited and the size of this round.
+	FolderProgress func(ref FolderRef, visited, total int)
 }
 
 // Page is one page of a change set. Local storage writes its changes and its

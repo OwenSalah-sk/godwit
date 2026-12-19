@@ -294,7 +294,7 @@ func classify(e events.Event) (ent journalEntry, ok bool) {
 		ent.topics |= tRuns
 	case events.MCPSendsChanged:
 		ent.topics |= tMCPSends
-	case events.SyncStarted, events.SyncFailed, events.ImportProgress, events.Dropped, events.MCPHTTPChanged:
+	case events.SyncStarted, events.SyncFailed, events.SyncProgress, events.ImportProgress, events.Dropped, events.MCPHTTPChanged:
 		// A sync start or failure is a notice: what a failure writes (an
 		// account's status, a conflict) publishes its own event. An
 		// import's messages come as messages.changed. MCP over HTTP's

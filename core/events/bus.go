@@ -5,12 +5,24 @@ package events
 import (
 	"slices"
 	"sync"
+	"time"
 )
+
+// Progress is a snapshot for one account's current sync round. Bytes counts
+// message sizes, not wire traffic. A zero folder total means unknown.
+type Progress struct {
+	Folder                    string
+	Messages                  int
+	Bytes                     int64
+	Elapsed                   time.Duration
+	FoldersDone, FoldersTotal int
+}
 
 const (
 	MessageReceived     = "message.received"
 	MessagesChanged     = "messages.changed"
 	SyncStarted         = "sync.started"
+	SyncProgress        = "sync.progress"
 	SyncFinished        = "sync.finished"
 	SyncFailed          = "sync.failed"
 	OutboxChanged       = "outbox.changed"
@@ -96,7 +108,8 @@ type Event struct {
 	Notification string
 	// DraftID is set on a drafts.changed that changed one draft's content
 	// outside its compose window (Wit's edit_draft): one open on it reloads.
-	DraftID int64
+	DraftID  int64
+	Progress *Progress `json:",omitempty"`
 }
 
 // Bus fans events out to subscribers. Publish never blocks.

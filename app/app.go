@@ -314,6 +314,8 @@ type App struct {
 	ticking    bool                // a minute tick redraws the sync age
 	offScreen  bool                // the main window is out of sight (SetOffScreen): hidden to the menu bar, or minimized
 
+	syncProgress map[int64]events.Progress // latest snapshot of each active round
+
 	addAccount *onboarding // the add-account sheet; nil when closed
 	mail       *mailPage   // the Mail section
 	palette    palette     // the ⌘K search panel
@@ -393,6 +395,7 @@ func New(d Deps) *App {
 	a.pages[PageKit] = &kitPage{}
 	a.dev = d.Dev
 	a.syncing, a.syncAsked, a.syncErr, a.syncedAtBy = map[int64]bool{}, map[int64]bool{}, map[int64]syncFail{}, map[int64]time.Time{}
+	a.syncProgress = map[int64]events.Progress{}
 	a.undoToasts = map[int64]bool{}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.quit = d.Quit
@@ -635,6 +638,7 @@ func (a *App) load() {
 		}
 		gone := func(id int64, _ bool) bool { _, ok := unread[id]; return !ok } // a removed account
 		maps.DeleteFunc(a.syncing, gone)
+		maps.DeleteFunc(a.syncProgress, func(id int64, _ events.Progress) bool { return gone(id, false) })
 		maps.DeleteFunc(a.syncErr, func(id int64, _ syncFail) bool { return gone(id, false) })
 		switch {
 		case len(accs) == 0 && a.route.Page != PageOnboarding:

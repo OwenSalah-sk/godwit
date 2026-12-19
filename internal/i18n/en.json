@@ -2614,6 +2614,33 @@
     }
   },
   "shell_sync_syncing": "Syncing…",
+  "shell_sync_downloaded": "{arg1, plural, one {{arg1, number, ::group-off} message downloaded} other {{arg1, number, ::group-off} messages downloaded}}",
+  "@shell_sync_downloaded": {
+    "placeholders": {
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
+  "shell_sync_rate": "{arg1} msg/s",
+  "@shell_sync_rate": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
+  "shell_sync_folders": "Folder {arg1} of {arg2}",
+  "@shell_sync_folders": {
+    "placeholders": {
+      "arg1": {
+        "type": "int"
+      },
+      "arg2": {
+        "type": "int"
+      }
+    }
+  },
   "toast_close": "Close",
   "tray_hide": "Hide menu bar icon",
   "tray_open": "Open Godwit",

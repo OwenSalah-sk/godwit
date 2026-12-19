@@ -183,15 +183,24 @@ func (a *App) onEvent(ev events.Event) {
 	case events.AddressBooksChanged:
 		a.mail.reader.avatarsChanged(contactsChanged)
 		a.contacts().avatars = nil
-	case events.SyncStarted: // only the sync status shows it: nothing it reads changed, so no refresh
+	case events.SyncStarted:
+		delete(a.syncProgress, ev.AccountID)
 		a.syncing[ev.AccountID] = true
 		return
-	case events.Dropped: // events were lost: a sync's end may be among them, and a round still running says so again only at its end
+	case events.SyncProgress: // status only: mail changes have their own events
+		if ev.Progress != nil {
+			a.syncing[ev.AccountID] = true // the start may have been dropped
+			a.syncProgress[ev.AccountID] = *ev.Progress
+		}
+		return
+	case events.Dropped: // a sync's end may have been lost
+		clear(a.syncProgress)
 		clear(a.syncing)
 	case events.SyncFinished:
 		_, failed := a.syncErr[ev.AccountID]
 		waiting := a.mail.older.notYet != 0
 		delete(a.syncing, ev.AccountID)
+		delete(a.syncProgress, ev.AccountID)
 		delete(a.syncErr, ev.AccountID)
 		now := a.clock.Now()
 		if a.syncBatch == nil { // a Sync All sets it once all its accounts finish
@@ -211,6 +220,7 @@ func (a *App) onEvent(ev events.Event) {
 		}
 	case events.SyncFailed:
 		delete(a.syncing, ev.AccountID)
+		delete(a.syncProgress, ev.AccountID)
 		f := a.syncErr[ev.AccountID]
 		f.err, f.kind = ev.Error, ev.Kind
 		if f.since.IsZero() {
@@ -1165,8 +1175,8 @@ func (a *App) sidebarFoot() {
 	})
 }
 
-// syncKey sums up what the sync status shows: its parts are made anew as it
-// changes. Call it in the binding of a component that made a minuteTick,
+// syncKey tracks account health, excluding progress snapshots so they never
+// remount the popover. Call it in the binding of a component that made a minuteTick,
 // passed here, so "synced 5 minutes ago" moves on.
 func (a *App) syncKey(tick *ui.Signal[int]) string {
 	tick.Get()

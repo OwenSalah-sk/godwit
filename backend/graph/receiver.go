@@ -322,9 +322,12 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 		return false, err
 	}
 	var errs []error
-	for _, ref := range refs {
-		if req.Only != nil && !slices.Contains(req.Only, ref) {
-			continue
+	if req.Only != nil {
+		refs = slices.DeleteFunc(refs, func(ref backend.FolderRef) bool { return !slices.Contains(req.Only, ref) })
+	}
+	for i, ref := range refs {
+		if req.FolderProgress != nil {
+			req.FolderProgress(ref, i, len(refs))
 		}
 		err := r.syncFolder(ctx, req, ref, commit)
 		var re *ResponseError

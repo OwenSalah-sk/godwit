@@ -188,9 +188,12 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 		})
 	}
 	var refused error
-	for _, f := range folders {
-		if req.Only != nil && !slices.Contains(req.Only, f.fref()) {
-			continue
+	if req.Only != nil {
+		folders = slices.DeleteFunc(folders, func(f *folder) bool { return !slices.Contains(req.Only, f.fref()) })
+	}
+	for i, f := range folders {
+		if req.FolderProgress != nil {
+			req.FolderProgress(f.fref(), i, len(folders))
 		}
 		if err := s.folder(ctx, f); err != nil {
 			err = fmt.Errorf("sync %q: %w", f.name, err)
