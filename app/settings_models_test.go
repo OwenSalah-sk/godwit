@@ -880,6 +880,80 @@ func TestModelsJudgeListsForOther(t *testing.T) {
 	}
 }
 
+func TestModelsSwitchReplacesListing(t *testing.T) {
+	h := withLLM(t)
+	m := h.newService()
+	f := m.form
+	m.checkService = func(_ context.Context, _ int64, in core.ModelServiceInput) (core.ServiceCheck, error) {
+		ids := []string{"old-default", "old-only", "shared"}
+		var names map[string]string
+		if in.BaseURL == "https://new.example/v1" {
+			ids = []string{"new-default", "shared"}
+		} else {
+			names = map[string]string{"shared": "Old label"}
+		}
+		return core.ServiceCheck{Models: ids, Names: names, ListSupported: true, JudgeListed: true, JudgeModels: ids}, nil
+	}
+	f.judgeOn, f.judgeFormat = true, string(ai.FormatSystemOne)
+	f.setJudgeFormat()
+	h.fill("地址", "https://old.example/v1")
+	m.fetch(f)
+	h.until("old listing", func() bool { return !f.probing && f.list.n == 3 })
+	h.see("old-only")
+	f.kind = "responses"
+	f.edited()
+	if len(f.offered) != 3 || len(f.judgeModels) != 3 {
+		t.Fatal("changing generation format cleared the service catalog")
+	}
+	f.genView = pickerView{query: "old", onlyOn: true}
+	h.fill("地址", "https://new.example/v1")
+	h.tt.Frame()
+	if h.tt.HasText("old-only") {
+		t.Fatal("old suggestion still visible after editing the address")
+	}
+	if len(f.offered) != 0 || len(f.judgeModels) != 0 || f.list.n != 0 || f.judgeList.n != 0 || f.genView != (pickerView{}) {
+		t.Fatalf("still showing old listing: %q, judge %q", f.offered, f.judgeModels)
+	}
+	m.fetch(f)
+	h.until("new listing", func() bool { return !f.probing && f.list.n == 2 })
+	want := []string{"new-default", "shared"}
+	if !slices.Equal(f.offered, want) || !slices.Equal(f.decList(), want) || f.names["shared"] != "" || !slices.Equal(f.models, want[:1]) {
+		t.Fatalf("offered %q, chosen %q, judge %q, names %v", f.offered, f.models, f.decList(), f.names)
+	}
+}
+
+func TestModelsRefreshKeepsSelections(t *testing.T) {
+	h := withLLM(t)
+	m := h.newService()
+	f := m.form
+	h.fill("地址", "https://gw.example/v1")
+	f.models = []string{"configured"}
+	f.manual = "manual"
+	f.addManual()
+	m.checkService = func(context.Context, int64, core.ModelServiceInput) (core.ServiceCheck, error) {
+		return core.ServiceCheck{Models: []string{"gone", "picked", "shared"}, Names: map[string]string{"shared": "Old label"}, ListSupported: true}, nil
+	}
+	m.fetch(f)
+	h.until("first listing", func() bool { return !f.probing && f.list.n == 3 })
+	f.genPicker().pick("picked")
+	m.checkService = func(context.Context, int64, core.ModelServiceInput) (core.ServiceCheck, error) {
+		return core.ServiceCheck{Models: []string{"configured", "shared"}, ListSupported: true}, nil
+	}
+	m.fetch(f)
+	h.until("refreshed", func() bool { return !f.probing && f.list.n == 2 })
+	want := []string{"configured", "manual", "picked", "shared"}
+	if !slices.Equal(f.offered, want) || !slices.Equal(f.models, want[:3]) || f.names["shared"] != "" {
+		t.Fatalf("offered %q, chosen %q, names %v", f.offered, f.models, f.names)
+	}
+	f.manual, f.judgeManual = "in progress", "custom-judge"
+	f.addJudgeManual()
+	f.baseURL = "https://next.example/v1"
+	f.edited()
+	if !slices.Equal(f.offered, want[:3]) || !slices.Equal(f.models, want[:3]) || f.manual != "in progress" || f.judgeModel != "custom-judge" {
+		t.Fatalf("switch: offered %q, chosen %q, manual %q, judge %q", f.offered, f.models, f.manual, f.judgeModel)
+	}
+}
+
 // Many models bring a filter, by ID or name, and a toggle for the chosen
 // ones; Refresh lists them again on demand.
 func TestModelsPickerFilterAndRefresh(t *testing.T) {

@@ -77,14 +77,17 @@ type modelForm struct {
 	autoName, autoURL        string             // the name nameAuto set last, and the address it set it for
 	manual                   string             // a model ID being typed
 	models, offered          []string
+	autoModel                string            // generate ID chosen automatically from the listing
+	autoJudge                bool              // judge is a suggestion, not a user selection
 	names                    map[string]string // offered ID -> display name, when the service gave one
 	busy, probing            bool
 	gen, judge               capTest // the dialog's tests; cleared when conn() changes
 	tests                    int     // bumped by each test: only the newest one's results show
 	connEdits                uint64  // bumped by every change of conn() edited sees
 	connSeen                 string
-	keyErr                   string // that service refused the key
-	urlErr, urlBad           string // why the address urlBad was refused when it lost focus
+	listingSource            [4]string // endpoint, key action, key and login; formats share the endpoint's catalog
+	keyErr                   string    // that service refused the key
+	urlErr, urlBad           string    // why the address urlBad was refused when it lost focus
 }
 
 // listing is how a /models fetch went: state "ok" or "fail" once it is
@@ -191,7 +194,7 @@ func newForm(p string) *modelForm {
 		f.name = svcProvider(p)
 	}
 	f.kind, f.judgeFormat = first(gen), first(judge)
-	f.judgeModel = first(ai.JudgeFormat(f.judgeFormat).Models())
+	f.setJudgeFormat()
 	return f
 }
 
@@ -259,6 +262,17 @@ func (f *modelForm) found() map[string]core.CapStatus {
 // said nothing about the new address, key or format.
 func (f *modelForm) edited() {
 	if c := f.conn(); c != f.connSeen {
+		source := [4]string{f.url(), f.keyAction(), f.key, f.flowID}
+		if f.connSeen != "" && f.listingSource != source {
+			// Only explicit selections belong to the form across connections.
+			f.setModels(nil, nil)
+			f.judgeModels, f.list, f.judgeList = nil, listing{}, listing{}
+			f.genView, f.judgeView = pickerView{}, pickerView{}
+			if f.autoJudge {
+				f.judgeModel = first(ai.JudgeFormat(f.judgeFormat).Models())
+			}
+		}
+		f.listingSource = source
 		f.connSeen, f.connEdits = c, f.connEdits+1
 		f.gen, f.judge = capTest{}, capTest{}
 		f.modelTests, f.lastModel = nil, nil
@@ -362,7 +376,7 @@ func (f *modelForm) decList() []string {
 // for the other one.
 func (f *modelForm) setJudgeFormat() {
 	f.judgeModels, f.judgeList = nil, listing{}
-	f.judgeModel = first(ai.JudgeFormat(f.judgeFormat).Models())
+	f.judgeModel, f.autoJudge = first(ai.JudgeFormat(f.judgeFormat).Models()), true
 }
 
 // input is the form as a service input, with an explicit key action. The
@@ -397,11 +411,39 @@ func (f *modelForm) normalize() {
 	f.baseURL, f.urlErr = u, ""
 }
 
+// setModels replaces the last listing. Keep chosen IDs even when unlisted,
+// but let an automatic first choice follow the service's available models.
+func (f *modelForm) setModels(ids []string, names map[string]string) {
+	fresh := len(f.offered) == 0
+	if f.autoModel != "" && !slices.Contains(ids, f.autoModel) {
+		f.models = slices.DeleteFunc(f.models, func(id string) bool { return id == f.autoModel })
+		f.autoModel, fresh = "", true
+	}
+	if fresh && len(f.models) == 0 && len(ids) > 0 {
+		f.autoModel = ids[0]
+		f.models = []string{f.autoModel}
+	}
+	f.offered, f.names = slices.Clone(f.models), names
+	seen := make(map[string]bool, len(ids))
+	for _, id := range f.models {
+		seen[id] = true
+	}
+	for _, id := range ids {
+		if !seen[id] {
+			f.offered = append(f.offered, id)
+			seen[id] = true
+		}
+	}
+}
+
 // addManual offers and ticks the model ID typed.
 func (f *modelForm) addManual() {
 	id := strings.TrimSpace(f.manual)
 	if id == "" {
 		return
+	}
+	if id == f.autoModel {
+		f.autoModel = ""
 	}
 	if !slices.Contains(f.offered, id) {
 		f.offered = append(f.offered, id)
@@ -415,7 +457,7 @@ func (f *modelForm) addManual() {
 // addJudgeManual chooses the judge model ID typed.
 func (f *modelForm) addJudgeManual() {
 	if id := strings.TrimSpace(f.judgeManual); id != "" {
-		f.judgeModel, f.judgeManual = id, ""
+		f.judgeModel, f.judgeManual, f.autoJudge = id, "", false
 	}
 }
 
@@ -515,7 +557,7 @@ func (m *modelsView) edit(s core.ModelService) {
 		email: s.Email, name: s.Name, baseURL: s.BaseURL, hasKey: s.HasKey, models: slices.Clone(s.Models), offered: slices.Clone(s.Models), names: maps.Clone(s.Names),
 		kind: cmp.Or(s.Kind, first(gen)), genOn: s.Kind != "", judgeOn: s.JudgeFormat != "", judgeFormat: cmp.Or(s.JudgeFormat, first(judge)), judgeModel: s.JudgeModel}
 	if f.judgeModel == "" {
-		f.judgeModel = first(ai.JudgeFormat(f.judgeFormat).Models())
+		f.setJudgeFormat()
 	}
 	m.form = f
 }
@@ -796,9 +838,9 @@ func (m *modelsView) fetchAs(f *modelForm, quiet bool) {
 			if res.JudgeListed {
 				f.judgeModels = res.JudgeModels
 			}
-			// A new service's suggested default gives way to what the service lists.
-			if l := f.judgeModels; f.id == 0 && len(l) > 0 && !slices.Contains(l, f.judgeModel) && slices.Contains(ai.JudgeFormat(in.JudgeFormat).Models(), f.judgeModel) {
-				f.judgeModel = l[0]
+			// Follow the listing or fall back to the format's suggestion.
+			if f.autoJudge && !slices.Contains(f.judgeModels, f.judgeModel) {
+				f.judgeModel = cmp.Or(first(f.judgeModels), first(ai.JudgeFormat(in.JudgeFormat).Models()))
 			}
 			if !quiet {
 				f.judgeList = listingOf(len(f.judgeModels), res.JudgeNoListStatus)
@@ -807,19 +849,7 @@ func (m *modelsView) fetchAs(f *modelForm, quiet bool) {
 		if in.Kind == "" {
 			return
 		}
-		fresh := len(f.offered) == 0
-		for _, g := range res.Models {
-			if !slices.Contains(f.offered, g) {
-				f.offered = append(f.offered, g)
-			}
-		}
-		if len(res.Names) > 0 && f.names == nil {
-			f.names = map[string]string{}
-		}
-		maps.Copy(f.names, res.Names)
-		if fresh && len(f.models) == 0 && len(res.Models) > 0 { // the first listed is chosen, as the design's onKey does
-			f.models = []string{res.Models[0]}
-		}
+		f.setModels(res.Models, res.Names)
 		if !quiet {
 			n := len(res.Models)
 			if !res.ListSupported {

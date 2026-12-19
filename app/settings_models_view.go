@@ -441,7 +441,7 @@ func (m *modelsView) formView(f *modelForm) {
 			i18n.T("settings.models.gen.switch"), len(gen) > 0, &f.genOn, genWarn, func() {
 				formatSegments(i18n.T("settings.models.gen.formats"), gen, &f.kind, nil)
 				reqLine(gen, f.kind, func() string { return core.ModelEndpoint(f.kind, f.url()) })
-				m.modelPicker(f, f.genPicker())
+				live.On(func() uint64 { return f.connEdits }, func(uint64) { m.modelPicker(f, f.genPicker()) })
 				m.capStatus(f.gen)
 			})
 		capCard(i18n.T("settings.models.use.judge"), i18n.T("settings.models.judge.desc"), i18n.Tf("settings.models.judge.unsupported", svcProvider(f.provider)),
@@ -453,7 +453,7 @@ func (m *modelsView) formView(f *modelForm) {
 					}
 				})
 				reqLine(judge, f.judgeFormat, func() string { return ai.JudgeURL(ai.JudgeFormat(f.judgeFormat), f.url()) })
-				m.modelPicker(f, f.judgePicker())
+				live.On(func() uint64 { return f.connEdits }, func(uint64) { m.modelPicker(f, f.judgePicker()) })
 				m.capStatus(f.judge)
 			})
 	})
@@ -669,6 +669,9 @@ func (f *modelForm) genPicker() picker {
 	return picker{offered: f.offered, manual: &f.manual, add: f.addManual, list: f.list, hint: len(f.offered) == 0, view: &f.genView, cap: core.CapGen,
 		on: func(id string) bool { return slices.Contains(f.models, id) },
 		pick: func(id string) {
+			if id == f.autoModel {
+				f.autoModel = ""
+			}
 			if slices.Contains(f.models, id) {
 				f.models = slices.DeleteFunc(f.models, func(s string) bool { return s == id })
 			} else {
@@ -680,7 +683,7 @@ func (f *modelForm) genPicker() picker {
 func (f *modelForm) judgePicker() picker {
 	return picker{offered: f.decList(), manual: &f.judgeManual, add: f.addJudgeManual, list: f.judgeList, view: &f.judgeView, cap: core.CapJudge,
 		hint: f.id == 0 && len(f.judgeModels) == 0, unlisted: !ai.JudgeFormat(f.judgeFormat).Lists(f.url()),
-		on: func(id string) bool { return id == f.judgeModel }, pick: func(id string) { f.judgeModel = id }}
+		on: func(id string) bool { return id == f.judgeModel }, pick: func(id string) { f.judgeModel, f.autoJudge = id, false }}
 }
 
 // manyModels is how many offered models bring the filter and its toggle.
