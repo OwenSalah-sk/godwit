@@ -1589,12 +1589,83 @@ func TestEmptyFolderLoadingOlder(t *testing.T) {
 		o := &h.app.mail.older
 		return !o.read.loading && (o.done[f.ID] || o.err != nil || o.notYet == f.ID)
 	})
-	h.post(func() { h.app.mail.older.read.loading = true })
+	h.post(func() { h.app.mail.list.loading = true })
+	h.advance(refreshEvery)
+	h.see(i18n.T("mail.empty")) // a background refresh keeps the settled empty state
+	syncingTitle := i18n.T("shell.sync.syncing")
+	countText := func(want string) int {
+		n := 0
+		for _, s := range h.tt.Texts() {
+			if s == want {
+				n++
+			}
+		}
+		return n
+	}
+	h.post(func() {
+		h.app.mail.list.loading = false
+		h.app.syncing[accs[0].ID] = true
+	})
+	h.advance(refreshEvery)
+	h.see(i18n.T("mail.empty")) // an already-synced empty folder stays empty during background sync
+	bgSyncCount := countText(syncingTitle)
+	h.post(func() {
+		delete(h.app.syncedAtBy, accs[0].ID)
+		h.app.mail.older.read.loading = true
+	})
 	h.advance(refreshEvery)
 	for _, s := range h.tt.Texts() {
 		if s == "没有邮件" || strings.HasPrefix(s, "正在加载更早") {
 			t.Fatalf("%q while the empty folder loads: %q", s, h.tt.Texts())
 		}
+	}
+	if got := countText(syncingTitle); got != bgSyncCount {
+		t.Fatalf("empty folder showed syncing (%d vs %d) while loading older mail: %q", got, bgSyncCount, h.tt.Texts())
+	}
+	h.post(func() {
+		h.app.mail.older.read.loading = false
+	})
+	h.advance(refreshEvery)
+	if h.tt.HasText(i18n.T("mail.empty")) {
+		t.Fatalf("expected syncing empty state before initial sync completes: %q", h.tt.Texts())
+	}
+	if got := countText(syncingTitle); got != bgSyncCount+1 {
+		t.Fatalf("expected list syncing state (%d vs %d): %q", got, bgSyncCount+1, h.tt.Texts())
+	}
+}
+
+func TestUnifiedInboxInitialSyncing(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{Unified: "inbox"}}) })
+	h.until("unified inbox loaded", func() bool {
+		return h.app.mail.view == core.View{Unified: "inbox"} && !h.app.mail.list.loading && h.app.mail.listLanded
+	})
+	syncingTitle := i18n.T("shell.sync.syncing")
+	countText := func(want string) int {
+		n := 0
+		for _, s := range h.tt.Texts() {
+			if s == want {
+				n++
+			}
+		}
+		return n
+	}
+	h.post(func() {
+		h.app.syncing[accs[0].ID] = true
+		h.app.syncedAtBy[accs[0].ID] = h.clock.Now()
+	})
+	h.advance(refreshEvery)
+	h.see(i18n.T("mail.empty")) // already synced: stays empty during background sync
+	bgSyncCount := countText(syncingTitle)
+	h.post(func() {
+		delete(h.app.syncedAtBy, accs[0].ID)
+	})
+	h.advance(refreshEvery)
+	if h.tt.HasText(i18n.T("mail.empty")) {
+		t.Fatalf("expected unified inbox syncing state before initial sync completes: %q", h.tt.Texts())
+	}
+	if got := countText(syncingTitle); got != bgSyncCount+1 {
+		t.Fatalf("expected unified inbox list syncing state (%d vs %d): %q", got, bgSyncCount+1, h.tt.Texts())
 	}
 }
 

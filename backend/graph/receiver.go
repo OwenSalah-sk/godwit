@@ -536,6 +536,7 @@ func (r *Receiver) syncFolder(ctx context.Context, req backend.SyncRequest, fold
 			}
 		}
 
+		lastFlush := time.Now()
 		for _, m := range live {
 			loc := backend.Location{Folder: folder, Ref: backend.MessageRef(m.ID), ServerID: m.ID}
 			// Delta responses may return only changed properties on an update; fetch
@@ -575,6 +576,15 @@ func (r *Receiver) syncFolder(ctx context.Context, req backend.SyncRequest, fold
 				Backfill: !st.Synced,
 				Content:  content,
 			})
+			// MIME downloads can take minutes per delta page. Persist initial
+			// imports in small batches, but advance the cursor only below.
+			if !st.Synced && time.Since(lastFlush) >= 2*time.Second {
+				if err := commit(backend.Page{Changes: changes}); err != nil {
+					return err
+				}
+				changes = nil
+				lastFlush = time.Now()
+			}
 		}
 
 		// The page commits with the link that follows it, so an interrupted

@@ -131,6 +131,9 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 	if !arrival { // older mail and backfills only change the list
 		r.changed = append(r.changed, res[msgAt].LastInsertID)
 		r.changedThreads = append(r.changedThreads, tid)
+		if r.backfill != nil {
+			r.backfill(res[msgAt].LastInsertID, tid)
+		}
 	} else if f.role == "inbox" {
 		if r.inboxArrivals == nil {
 			r.inboxArrivals = map[int64]bool{}

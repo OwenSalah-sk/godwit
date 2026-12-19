@@ -1966,13 +1966,15 @@ func (p *mailPage) mailList(ls *listSel) {
 			d := data.Get()
 			// An empty folder still fetching older mail is loading, not empty: its placeholders, not 没有邮件 above a spinner.
 			// The unread filter is not: its list is short or empty because the read mail is hidden, so its empty state stays put while the list reads.
-			loading := p.list.loading || p.older.read.loading
+			loading := (p.list.loading && !p.listLanded) || p.older.read.loading
 			if len(d.rows) > 0 {
 				return ""
 			}
 			switch {
 			case len(p.leaving) == 0 && (loading && p.filter == 0 || p.pagingUnread()):
 				return "placeholder" // the first load: placeholder rows
+			case !p.searched && p.filter == 0 && len(p.leaving) == 0 && p.initialSyncing():
+				return "syncing"
 			case p.searched:
 				return "results"
 			case p.savedViewID() != 0:
@@ -1983,10 +1985,14 @@ func (p *mailPage) mailList(ls *listSel) {
 			return "empty"
 		}, func(state string) {
 			switch state {
+			case "syncing":
+				listEmpty(kit.EmptyOpts{Icon: "refresh-cw", Title: i18n.T("shell.sync.syncing")})
 			case "placeholder":
-				for range 6 {
-					p.skeletonRow()
-				}
+				ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).Children(func() {
+					for range 6 {
+						p.skeletonRow()
+					}
+				})
 			case "results":
 				p.noResults()
 			case "view":
@@ -2076,6 +2082,21 @@ func afterLayout[K comparable](key func() K, fn func()) {
 			return false
 		})
 	})
+}
+
+// initialSyncing reports whether the current folder (or any account, in the
+// unified inbox) is still running a sync before its first completed sync.
+func (p *mailPage) initialSyncing() bool {
+	if p.view.FolderID != 0 {
+		f, ok := p.folder(p.view.FolderID)
+		return ok && p.a.syncBusy(f.AccountID) && p.a.syncedAtBy[f.AccountID].IsZero()
+	}
+	if p.view.Unified == "inbox" {
+		return slices.ContainsFunc(p.a.accounts, func(acc core.Account) bool {
+			return p.a.syncBusy(acc.ID) && p.a.syncedAtBy[acc.ID].IsZero()
+		})
+	}
+	return false
 }
 
 // sameKeys reports whether a and b hold the same row keys in the same order.
