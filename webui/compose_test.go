@@ -769,12 +769,44 @@ func TestComposeSendSendsLatest(t *testing.T) {
 	assert.True(t, sr.Sent)
 	assert.Equal(t, []int{1}, f.done)
 	assert.True(t, f.queued(t, d.ID))
-	paths, err := filepath.Glob(filepath.Join(f.e.DataDir, "outbox", strconv.FormatInt(d.ID, 10)+"-*.eml"))
+	assert.Contains(t, string(f.queuedRaw(t, d.ID)), "latestbody")
+}
+
+func (f *fixture) queuedRaw(t *testing.T, id int64) []byte {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(f.e.DataDir, "outbox", strconv.FormatInt(id, 10)+"-*.eml"))
 	require.NoError(t, err)
 	require.Len(t, paths, 1)
 	raw, err := os.ReadFile(paths[0])
 	require.NoError(t, err)
-	assert.Contains(t, string(raw), "latestbody")
+	return raw
+}
+
+func TestComposeTableSaveReloadSend(t *testing.T) {
+	f := newFixture(t, coretest.WithoutAutoSync())
+	d := f.draft(t, "new", 0)
+	f.c.Attach(1, d.ID)
+	const body = `<table border="1" cellpadding="4" cellspacing="0"><tbody>` +
+		`<tr><th>Item</th><th colspan="2">Details</th></tr>` +
+		`<tr><td><p>Tea</p></td><td></td><td><p></p></td></tr></tbody></table>`
+	res, err := f.page.Save(f.ctx(1), ComposeEdit{To: []string{"bob@example.com"}, Subject: "Order", Body: body, Revision: d.Revision})
+	require.NoError(t, err)
+	require.False(t, res.Conflict)
+	stored, err := f.e.Svc.GetDraft(t.Context(), d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, body, stored.HTML)
+
+	f.c.Release(1)
+	f.c.Attach(2, d.ID)
+	st, err := f.page.Load(f.ctx(2))
+	require.NoError(t, err)
+	assert.Equal(t, body, st.Body)
+	sent, err := f.page.Send(f.ctx(2), st.Revision, "", 0)
+	require.NoError(t, err)
+	require.True(t, sent.Sent)
+	msg, err := mail.Parse(f.queuedRaw(t, d.ID))
+	require.NoError(t, err)
+	assert.Contains(t, msg.HTML, body)
 }
 
 // A program's change while the window is open is not sent unseen: the send

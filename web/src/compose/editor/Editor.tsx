@@ -301,7 +301,11 @@ export function Editor(props: {
                 // A copied text (from Word, say) may carry a picture of itself: text wins.
                 const files = imageFiles(e.clipboardData);
                 if (readOnly || !onImageFiles || !files.length) return;
-                if (e.clipboardData.getData("text/plain")) return;
+                if (
+                  e.clipboardData.getData("text/plain") ||
+                  /<table\b/i.test(e.clipboardData.getData("text/html"))
+                )
+                  return;
                 e.preventDefault();
                 onImageFiles(files);
               }}

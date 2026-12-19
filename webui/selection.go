@@ -12,7 +12,7 @@ import (
 // blockTags are the tags that end a line of the plain text.
 var blockTags = map[atom.Atom]bool{atom.P: true, atom.Div: true, atom.H1: true, atom.H2: true, atom.H3: true,
 	atom.H4: true, atom.H5: true, atom.H6: true, atom.Li: true, atom.Pre: true, atom.Blockquote: true,
-	atom.Ul: true, atom.Ol: true}
+	atom.Ul: true, atom.Ol: true, atom.Th: true, atom.Td: true}
 
 // containers hold blocks but are no line of their own.
 var containers = map[atom.Atom]bool{atom.Blockquote: true, atom.Ul: true, atom.Ol: true}
@@ -111,8 +111,8 @@ func plainText(editable string) (text string, lo, hi []int) {
 				char()
 				br, brLo, brHi = true, curLo, at
 				curLo, curHi = pos, pos
-			case blockTags[a] && tt == xhtml.StartTagToken && !containers[a] && inBlock && !content:
-				curLo, curHi = pos, pos // <li><p>: one line
+			case blockTags[a] && tt == xhtml.StartTagToken && inBlock && !content:
+				curLo, curHi = pos, pos // <li><p>, <td><ul><li><p>: one line
 			case blockTags[a]:
 				end()
 				if tt == xhtml.StartTagToken && !containers[a] {

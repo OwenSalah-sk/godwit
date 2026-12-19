@@ -7,6 +7,8 @@ import { plugins, SafePastePlugin } from "./plugins";
 
 const editor = () => createPlateEditor({ plugins });
 const round = (s: string) => toHTML(fromHTML(editor(), s));
+const singleCell =
+  '<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody><tr><td style="border: 1px solid #999; padding: 4px 8px; vertical-align: top"><p>c</p></td></tr></tbody></table>';
 
 describe("html", () => {
   it("round-trips the allowed formats", () => {
@@ -64,7 +66,7 @@ describe("html", () => {
       '<h1 style="color:red">T</h1><table><tr><td>c</td></tr></table><img src="https://t/x.png"><p><u>u</u><s>s</s><span style="font-size:30px">sz</span><span style="color:blue">drop</span><span style="font-size:0px">h</span><span style="font-size:200px">L</span></p>',
     );
     expect(out).toBe(
-      '<p>T</p><p>c</p><p><u>u</u><s>s</s><span style="font-size: 30px">sz</span>drophL</p>',
+      `<p>T</p>${singleCell}<p><u>u</u><s>s</s><span style="font-size: 30px">sz</span>drophL</p>`,
     );
   });
 
@@ -95,7 +97,7 @@ describe("html", () => {
       files: [],
       types: ["text/html"],
     } as unknown as DataTransfer);
-    expect(toHTML(e.children)).toBe("<p>xT</p><p>c</p>");
+    expect(toHTML(e.children)).toBe(`<p>xT</p>${singleCell}<p><br></p>`);
   });
 
   it("deserialize runs no script and strips loaders", async () => {
@@ -183,6 +185,50 @@ describe("paste", () => {
   it("HTML that sanitises to nothing inserts nothing, or the plain text", () => {
     expect(paste({ html: '<img src="https://t/x.png">' })).toBe("<p>x</p>");
     expect(paste({ html: "<script>1</script>", text: "a\nb" })).toBe("<p>xa</p><p>b</p>");
+  });
+
+  it("keeps spreadsheet rows, merged headers, empty cells and safe formatting across reload", () => {
+    const html = `<table onclick="bad()"><thead><tr><th colspan="2">Header</th></tr></thead>
+      <tbody><tr><td style="background:url(https://tracker.example)"><b>A</b></td><td></td></tr>
+      <tr><td rowspan="2">B</td><td>C<img src="https://tracker.example"></td></tr><tr><td>D</td></tr></tbody></table>`;
+    const out = paste({ html, text: "not the table" });
+    expect(out).toContain('<th colspan="2"');
+    expect(out).toContain('<td rowspan="2"');
+    expect(out).toContain("<strong>A</strong>");
+    expect(out).not.toMatch(/tracker|bad\(|onclick|not the table/);
+    expect(round(out)).toBe(out);
+    expect(toText(fromHTML(editor(), out))).toBe("x\nHeader\nA\n\nB\nC\nD\n");
+  });
+
+  it("recognizes rectangular tab-separated text without interpreting HTML", () => {
+    const out = paste({ text: 'Item\tCount\r\n"A\nB"\t2\r\n<test>\t\r\n' });
+    expect(out.match(/<td /g)).toHaveLength(6);
+    expect(out).toContain("A<br>B");
+    expect(out).toContain("&lt;test&gt;");
+    expect(round(out)).toBe(out);
+    expect(paste({ text: "one\ttab" })).toBe("<p>xone\ttab</p>");
+    expect(paste({ text: "one\ttab\nprose" })).not.toContain("<table");
+  });
+
+  it("retains the cells from an Office HTML fragment but drops layout and external resources", () => {
+    const html = `<html><head><style>td { background: url(https://tracker.example); }</style></head>
+      <body><!--StartFragment--><table width="300"><colgroup><col width="150" span="2"></colgroup>
+      <tr><td class="xl1">A</td><td class="xl2">B</td></tr><tr><td>12</td><td>23</td></tr>
+      </table><!--EndFragment--></body></html>`;
+    const out = paste({ html, text: "A\tB\n12\t23" });
+    expect(out.match(/<td /g)).toHaveLength(4);
+    expect(out).not.toMatch(/tracker|width=|xl1|colgroup/);
+    expect(toText(fromHTML(editor(), out))).toBe("x\nA\nB\n12\n23\n");
+    expect(round(out)).toBe(out);
+  });
+
+  it("can continue typing below a table pasted into an empty message", () => {
+    const e = editor();
+    fromHTML(e, "");
+    e.tf.select(e.api.end([]));
+    e.tf.insertData(data({ html: "<table><tr><td>c</td></tr></table>" }));
+    e.tf.insertText("after");
+    expect(toHTML(e.children)).toBe(`${singleCell}<p>after</p>`);
   });
 
   it("plain text becomes paragraphs", () => {

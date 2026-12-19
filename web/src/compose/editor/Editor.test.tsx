@@ -643,6 +643,113 @@ describe("draft images", () => {
     await waitFor(() => expect(last(onChange)).toBe("<p>sig<strong>!</strong></p>"));
   });
 
+  it("pastes a spreadsheet as editable cells rather than its clipboard preview image", async () => {
+    const onChange = vi.fn();
+    const onImageFiles = vi.fn();
+    render(
+      <Editor
+        initial="<p>beforeafter</p>"
+        readOnly={false}
+        placeholder="p"
+        onChange={onChange}
+        onComposing={() => {}}
+        t={t}
+        onImageFiles={onImageFiles}
+      />,
+    );
+    const box = screen.getByLabelText("body");
+    await select(box, 6, 0);
+    const html = '<table><tr><th colspan="2">Header</th></tr><tr><td>A</td><td>B</td></tr></table>';
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [new File(["preview"], "sheet.png", { type: "image/png" })],
+        types: ["text/html", "Files"],
+        getData: (type: string) => (type === "text/html" ? html : ""),
+      },
+    });
+    await waitFor(() => expect(box.querySelectorAll("table tr")).toHaveLength(2));
+    expect(box.querySelector("th")).toHaveAttribute("colspan", "2");
+    expect(box.querySelectorAll("td [data-slate-string]")).toHaveLength(2);
+    expect(onImageFiles).not.toHaveBeenCalled();
+    expect(last(onChange)).toMatch(/^<p>before<\/p><table .*<\/table><p>after<\/p>$/);
+  });
+
+  it("adds a trailing paragraph and moves the caret outside a table replacing a selected paragraph", async () => {
+    const { box, onChange } = setup("<p>replace me</p>");
+    await select(box, 0, "replace me".length);
+    const html = "<table><tr><td>A</td><td>B</td></tr></table>";
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [],
+        types: ["text/html"],
+        getData: (type: string) => (type === "text/html" ? html : ""),
+      },
+    });
+    await waitFor(() =>
+      expect(last(onChange)).toMatch(/^<p><br><\/p><table .*<\/table><p><br><\/p>$/),
+    );
+    const sel = window.getSelection();
+    expect(sel?.anchorNode?.parentElement?.closest("table")).toBeNull();
+    const ev = new KeyboardEvent("keypress", {
+      key: "!",
+      charCode: 33,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(ev, "which", { value: 33 });
+    act(() => {
+      box.dispatchEvent(ev);
+    });
+    await waitFor(() =>
+      expect(last(onChange)).toMatch(/^<p><br><\/p><table .*<\/table><p>!<\/p>$/),
+    );
+  });
+
+  it("moves the caret outside a table pasted when the anchor block becomes the table", async () => {
+    const { box, onChange } = setup("<p>first</p><p>second</p>");
+    const texts = box.querySelectorAll("[data-slate-string]");
+    await act(async () => {
+      box.focus();
+      const s = window.getSelection();
+      s?.removeAllRanges();
+      // Reversed selection puts anchor on the second paragraph, which becomes the table.
+      s?.setBaseAndExtent(
+        texts[1].firstChild as Node,
+        "second".length,
+        texts[0].firstChild as Node,
+        0,
+      );
+      document.dispatchEvent(new Event("selectionchange"));
+      await new Promise((res) => setTimeout(res, 150));
+    });
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [],
+        types: ["text/html"],
+        getData: (type: string) =>
+          type === "text/html" ? "<table><tr><td>A</td><td>B</td></tr></table>" : "",
+      },
+    });
+    await waitFor(() =>
+      expect(last(onChange)).toMatch(/^<p><br><\/p><table .*<\/table><p><br><\/p>$/),
+    );
+    const sel = window.getSelection();
+    expect(sel?.anchorNode?.parentElement?.closest("table")).toBeNull();
+    const ev = new KeyboardEvent("keypress", {
+      key: "!",
+      charCode: 33,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(ev, "which", { value: 33 });
+    act(() => {
+      box.dispatchEvent(ev);
+    });
+    await waitFor(() =>
+      expect(last(onChange)).toMatch(/^<p><br><\/p><table .*<\/table><p>!<\/p>$/),
+    );
+  });
+
   it("hands pasted image files to onImageFiles, not text that carries a picture", () => {
     const onImageFiles = vi.fn();
     render(

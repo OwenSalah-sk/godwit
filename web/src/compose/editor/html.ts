@@ -3,8 +3,10 @@ import type { Descendant, SlateEditor, TElement, TText, Value } from "platejs";
 // Removed with their content: anything that can load a resource or run, and form controls.
 const LOADERS =
   "img,picture,source,video,audio,iframe,frame,frameset,object,embed,link,style,script,svg,math,template,noscript,title,meta,base,textarea,select";
-// Blocks outside the format set (richtext's blockish list): a leaf one becomes a paragraph, so
-// pasted headings and table cells stay separate lines; one holding blocks is unwrapped.
+// Only the compose editor supports tables. Keep the signature editor's existing fallback.
+const TABLE_TAGS = new Set(["TABLE", "TBODY", "THEAD", "TFOOT", "TR", "TD", "TH"]);
+const validSpan = (value: unknown) => /^[1-9]\d{0,2}$/.test(String(value ?? ""));
+// Blocks outside the format set: a leaf becomes a paragraph, a container is unwrapped.
 const BLOCKISH = new Set(
   "DIV CENTER SECTION ARTICLE HEADER FOOTER MAIN NAV ASIDE ADDRESS FIGURE FIGCAPTION DL DT DD FORM FIELDSET DETAILS SUMMARY CAPTION TABLE TBODY THEAD TFOOT TR TD TH H1 H2 H3 H4 H5 H6 PRE".split(
     " ",
@@ -38,11 +40,18 @@ function inSizeRange(v: string): boolean {
  * with every loader element removed and every attribute dropped but <a href> and safe font styles.
  * With images (an editor's load), an <img> whose src is IMAGE_SRC or CID_SRC stays, with its src only.
  */
-export function sanitize(html: string, images = false): HTMLElement {
+export function sanitize(html: string, images = false, tables = true): HTMLElement {
   const body = new DOMParser().parseFromString(html, "text/html").body;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     for (const a of [...el.attributes]) {
+      if (
+        tables &&
+        (el.tagName === "TD" || el.tagName === "TH") &&
+        (a.name === "rowspan" || a.name === "colspan") &&
+        validSpan(a.value)
+      )
+        continue;
       if (a.name === "style" && el instanceof HTMLElement) {
         const fs = el.style.fontSize;
         const ff = el.style.fontFamily;
@@ -55,6 +64,18 @@ export function sanitize(html: string, images = false): HTMLElement {
       ) {
         el.removeAttribute(a.name);
       }
+    }
+    if (tables && TABLE_TAGS.has(el.tagName)) {
+      if (
+        (el.tagName === "TD" || el.tagName === "TH") &&
+        ![...el.children].some((c) => BLOCK.has(c.tagName))
+      ) {
+        const p = el.ownerDocument.createElement("p");
+        p.append(...el.childNodes);
+        if (!p.hasChildNodes()) p.append(el.ownerDocument.createElement("br"));
+        el.append(p);
+      }
+      continue;
     }
     if (!BLOCKISH.has(el.tagName)) continue;
     if ([...el.children].some((c) => BLOCK.has(c.tagName))) {
@@ -91,7 +112,9 @@ function dropTrailingBreak(nodes: Descendant[]) {
 
 /** Plate's HTML deserializer on sanitize(html, images); also the paste path. Not normalized. */
 export function deserialize(editor: SlateEditor, html: string, images = false): Descendant[] {
-  const nodes = editor.api.html.deserialize({ element: sanitize(html, images) }) as Descendant[];
+  const nodes = editor.api.html.deserialize({
+    element: sanitize(html, images, !!editor.plugins.table),
+  }) as Descendant[];
   dropTrailingBreak(nodes);
   return nodes;
 }
@@ -123,6 +146,38 @@ export function safeHref(url: string): string | null {
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// Spreadsheet programs may supply only TSV. Do not treat a single tab in
+// prose as a table. Quoted cells may contain line breaks, tabs or doubled quotes.
+export function spreadsheet(text: string, explicit: boolean): string | undefined {
+  if (!text.includes("\t")) return;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  const input = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  for (let i = 0; i <= input.length; i++) {
+    const ch = input[i] ?? "\n";
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (input[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else quoted = false;
+    } else if (ch === '"' && !field) quoted = true;
+    else if (ch === "\t" || ch === "\n") {
+      row.push(field);
+      field = "";
+      if (ch === "\n") {
+        if (row.length < 2 || (rows.length && row.length !== rows[0].length)) return;
+        rows.push(row);
+        row = [];
+      }
+    } else field += ch;
+  }
+  if (quoted || rows.length < (explicit ? 1 : 2)) return;
+  return `<table>${rows.map((r) => `<tr>${r.map((v) => `<td>${esc(v).replace(/\n/g, "<br>")}</td>`).join("")}</tr>`).join("")}</table>`;
+}
 
 const isInline = (n: Descendant) => isText(n) || n.type === "a";
 const textOf = (n: Descendant): string => (isText(n) ? n.text : n.children.map(textOf).join(""));
@@ -172,6 +227,20 @@ function block(n: Descendant): string {
   if (isText(n)) return para([n]);
   const inlineOnly = n.children.every(isInline);
   switch (n.type) {
+    case "table":
+      return `<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody>${blocks(n.children)}</tbody></table>`;
+    case "tr":
+      return `<tr>${blocks(n.children)}</tr>`;
+    case "td":
+    case "th": {
+      const attrs = n.attributes as Record<string, unknown> | undefined;
+      const span = (key: string) => {
+        const v = attrs?.[key];
+        return validSpan(v) && Number(v) > 1 ? ` ${key}="${Number(v)}"` : "";
+      };
+      const body = inlineOnly ? para(n.children) : blocks(n.children);
+      return `<${n.type}${span("colspan")}${span("rowspan")} style="border: 1px solid #999; padding: 4px 8px; vertical-align: top">${body}</${n.type}>`;
+    }
     case "img": {
       const src = String(n.url ?? "");
       return IMAGE_SRC.test(src) || CID_SRC.test(src) ? `<img src="${src}">` : "";
