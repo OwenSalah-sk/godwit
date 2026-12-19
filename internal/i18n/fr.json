@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Les images distantes de ces expéditeurs se chargent automatiquement, sauf dans les Indésirables",
   "settings_ui_language": "Langue de l’interface",
   "settings_ui_language_system": "Système ({arg1})",
+  "settings_tray_appearance": "Icône de la zone de notification",
+  "settings_tray_color": "En couleur",
   "settings_show_tray_icon": "Afficher l'icône dans la barre des menus",
   "settings_show_tray_icon_help": "Les bannières de codes de connexion et les codes récents ont besoin de cette icône. Sans elle, ouvrez Godwit depuis le Dock ou la barre des tâches.",
   "settings_unread_in_menu_bar": "Afficher le nombre de non lus dans la barre des menus",

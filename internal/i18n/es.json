@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Las imágenes remotas de estos remitentes se cargan automáticamente, excepto en Correo no deseado",
   "settings_ui_language": "Idioma de la interfaz",
   "settings_ui_language_system": "Sistema ({arg1})",
+  "settings_tray_appearance": "Icono de la bandeja del sistema",
+  "settings_tray_color": "En color",
   "settings_show_tray_icon": "Mostrar icono en la barra de menús",
   "settings_show_tray_icon_help": "Los avisos de códigos de inicio de sesión y los códigos recientes necesitan este icono. Sin él, abre Godwit desde el Dock o la barra de tareas.",
   "settings_unread_in_menu_bar": "Mostrar el contador de no leídos en la barra de menús",

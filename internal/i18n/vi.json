@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Hình ảnh từ xa từ những người gửi này sẽ tự động tải, ngoại trừ trong mục Thư rác",
   "settings_ui_language": "Ngôn ngữ giao diện",
   "settings_ui_language_system": "Hệ thống ({arg1})",
+  "settings_tray_appearance": "Biểu tượng khay hệ thống",
+  "settings_tray_color": "Có màu",
   "settings_show_tray_icon": "Hiện biểu tượng trên thanh menu",
   "settings_show_tray_icon_help": "Biểu ngữ mã đăng nhập và các mã gần đây cần biểu tượng này. Khi ẩn, hãy mở Godwit từ Dock hoặc thanh tác vụ.",
   "settings_unread_in_menu_bar": "Hiện số thư chưa đọc trên thanh menu",

@@ -40,6 +40,7 @@ var inMain bool
 type headlessPlatform interface {
 	app.NotificationSink
 	BindTray(trayActions)
+	SetTrayAppearance(string)
 	SetTrayVisible(visible bool)
 	SetTrayQuitStop(on bool)
 	SetTrayUnread(n int)
@@ -727,6 +728,7 @@ func (t *backendTray) Start() {
 	t.dirtyMu.Unlock()
 	t.plat.SetThemeSource(snap.st.Theme)
 	t.plat.SetLanguage(snap.st.UILanguage, t.sysLang)
+	t.plat.SetTrayAppearance(snap.st.TrayIconAppearance)
 	t.plat.SetTrayVisible(snap.st.ShowTrayIcon)
 	t.plat.SetTrayQuitStop(snap.st.BackgroundReceive == core.BackgroundReceiveAlways)
 	t.updateUnread(t.inboxUnread())
@@ -1059,6 +1061,9 @@ func (t *backendTray) applySnapshot(snap traySnapshot, d trayDirty, err error) {
 			}
 			if snap.st.UILanguage != t.settings.UILanguage {
 				t.plat.SetLanguage(snap.st.UILanguage, t.sysLang)
+			}
+			if snap.st.TrayIconAppearance != t.settings.TrayIconAppearance {
+				t.plat.SetTrayAppearance(snap.st.TrayIconAppearance)
 			}
 			if snap.st.ShowTrayIcon != t.settings.ShowTrayIcon {
 				t.plat.SetTrayVisible(snap.st.ShowTrayIcon)

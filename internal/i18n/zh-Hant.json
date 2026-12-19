@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "這些寄件人的遠端圖片會自動載入；垃圾郵件裡的除外",
   "settings_ui_language": "介面語言",
   "settings_ui_language_system": "跟隨系統（{arg1}）",
+  "settings_tray_appearance": "系統匣圖示外觀",
+  "settings_tray_color": "彩色",
   "settings_show_tray_icon": "在選單列顯示圖示",
   "settings_show_tray_icon_help": "登入驗證碼橫幅和最近的驗證碼需要此圖示。隱藏後，請從 Dock 或工作列開啟 Godwit。",
   "settings_unread_in_menu_bar": "在選單列顯示未讀數",

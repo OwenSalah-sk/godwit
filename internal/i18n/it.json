@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Le immagini remote di questi mittenti vengono caricate automaticamente, tranne in Indesiderata",
   "settings_ui_language": "Lingua dell’interfaccia",
   "settings_ui_language_system": "Sistema ({arg1})",
+  "settings_tray_appearance": "Icona dell’area di notifica",
+  "settings_tray_color": "A colori",
   "settings_show_tray_icon": "Mostra icona nella barra dei menu",
   "settings_show_tray_icon_help": "I banner dei codici di accesso e i codici recenti richiedono questa icona. Senza di essa, apri Godwit dal Dock o dalla barra delle applicazioni.",
   "settings_unread_in_menu_bar": "Mostra il conteggio dei non letti nella barra dei menu",

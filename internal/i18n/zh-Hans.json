@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "这些发件人的远程图片会自动加载；垃圾邮件里的除外",
   "settings_ui_language": "界面语言",
   "settings_ui_language_system": "跟随系统（{arg1}）",
+  "settings_tray_appearance": "托盘图标外观",
+  "settings_tray_color": "彩色",
   "settings_show_tray_icon": "在菜单栏显示图标",
   "settings_show_tray_icon_help": "登录验证码横幅和最近的验证码需要此图标。隐藏后，请从程序坞或任务栏打开 Godwit。",
   "settings_unread_in_menu_bar": "在菜单栏显示未读数",

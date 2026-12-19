@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Bu gönderenlerden gelen uzak görseller, İstenmeyen klasörü dışında otomatik olarak yüklenir",
   "settings_ui_language": "Arayüz dili",
   "settings_ui_language_system": "Sistem ({arg1})",
+  "settings_tray_appearance": "Sistem tepsisi simgesi",
+  "settings_tray_color": "Renkli",
   "settings_show_tray_icon": "Simgeyi menü çubuğunda göster",
   "settings_show_tray_icon_help": "Oturum açma kodu başlıkları ve son kodlar bu simgeyi gerektirir. Simge olmadan Godwit’i Dock’tan veya görev çubuğundan açın.",
   "settings_unread_in_menu_bar": "Okunmamış sayısını menü çubuğunda göster",

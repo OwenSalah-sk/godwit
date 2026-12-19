@@ -1458,6 +1458,8 @@
   "settings_trusted_sub": "Externe Bilder dieser Absender werden automatisch geladen, außer im Spam-Ordner",
   "settings_ui_language": "Oberflächensprache",
   "settings_ui_language_system": "System ({arg1})",
+  "settings_tray_appearance": "Symbol im Infobereich",
+  "settings_tray_color": "Farbig",
   "settings_show_tray_icon": "Symbol in der Menüleiste anzeigen",
   "settings_show_tray_icon_help": "Anmeldecode-Banner und die letzten Codes benötigen dieses Symbol. Ohne es öffnest du Godwit über das Dock oder die Taskleiste.",
   "settings_unread_in_menu_bar": "Ungelesene Nachrichten in der Menüleiste anzeigen",

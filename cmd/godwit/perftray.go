@@ -65,6 +65,7 @@ func (perfTrayPlatform) NotificationsSupported() bool       { return false }
 func (perfTrayPlatform) SignInCodeBannerSupported() bool    { return false }
 func (perfTrayPlatform) Notify(app.Notification) error      { return nil }
 func (perfTrayPlatform) BindTray(trayActions)               {}
+func (perfTrayPlatform) SetTrayAppearance(string)           {}
 func (perfTrayPlatform) SetTrayVisible(bool)                {}
 func (perfTrayPlatform) SetTrayQuitStop(bool)               {}
 func (perfTrayPlatform) SetTrayUnread(int)                  {}

@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Внешние изображения от этих отправителей загружаются автоматически, кроме папки «Спам»",
   "settings_ui_language": "Язык интерфейса",
   "settings_ui_language_system": "Системный ({arg1})",
+  "settings_tray_appearance": "Значок в области уведомлений",
+  "settings_tray_color": "Цветной",
   "settings_show_tray_icon": "Показывать значок в строке меню",
   "settings_show_tray_icon_help": "Этот значок нужен для баннеров с кодами входа и списка последних кодов. Без него открывайте Godwit через Dock или панель задач.",
   "settings_unread_in_menu_bar": "Показывать количество непрочитанных в строке меню",

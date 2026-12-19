@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "As imagens remotas destes remetentes são carregadas automaticamente, exceto no Lixo Eletrônico",
   "settings_ui_language": "Idioma da interface",
   "settings_ui_language_system": "Sistema ({arg1})",
+  "settings_tray_appearance": "Ícone da bandeja do sistema",
+  "settings_tray_color": "Colorido",
   "settings_show_tray_icon": "Mostrar ícone na barra de menus",
   "settings_show_tray_icon_help": "Os banners de códigos de login e os códigos recentes precisam deste ícone. Sem ele, abra o Godwit pelo Dock ou pela barra de tarefas.",
   "settings_unread_in_menu_bar": "Mostrar contagem de não lidos na barra de menus",

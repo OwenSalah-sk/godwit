@@ -2573,6 +2573,8 @@
       }
     }
   },
+  "settings_tray_appearance": "Tray icon appearance",
+  "settings_tray_color": "Color",
   "settings_show_tray_icon": "Show icon in menu bar",
   "settings_show_tray_icon_help": "Sign-in code banners and recent codes need this icon. Without it, open Godwit from the Dock or taskbar.",
   "settings_unread_in_menu_bar": "Show the unread count in the menu bar",

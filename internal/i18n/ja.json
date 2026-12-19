@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "これらの差出人からのリモート画像は自動的に読み込まれます（迷惑メールを除く）",
   "settings_ui_language": "表示言語",
   "settings_ui_language_system": "システムに合わせる（{arg1}）",
+  "settings_tray_appearance": "トレイアイコンの外観",
+  "settings_tray_color": "カラー",
   "settings_show_tray_icon": "メニューバーにアイコンを表示",
   "settings_show_tray_icon_help": "サインインコードのバナーと最近のコードにはこのアイコンが必要です。非表示の場合は Dock またはタスクバーから Godwit を開きます。",
   "settings_unread_in_menu_bar": "メニューバーに未読数を表示",

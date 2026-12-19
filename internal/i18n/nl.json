@@ -1453,6 +1453,8 @@
   "settings_trusted_sub": "Externe afbeeldingen van deze afzenders worden automatisch geladen, behalve in Ongewenst",
   "settings_ui_language": "Interfacetaal",
   "settings_ui_language_system": "Systeem ({arg1})",
+  "settings_tray_appearance": "Systeemvakpictogram",
+  "settings_tray_color": "In kleur",
   "settings_show_tray_icon": "Pictogram tonen in menubalk",
   "settings_show_tray_icon_help": "Banners met inlogcodes en recente codes hebben dit pictogram nodig. Zonder pictogram open je Godwit via het Dock of de taakbalk.",
   "settings_unread_in_menu_bar": "Aantal ongelezen berichten tonen in de menubalk",

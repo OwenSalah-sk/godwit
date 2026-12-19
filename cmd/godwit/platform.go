@@ -59,6 +59,7 @@ type platform struct {
 	codeBanner     *signInBanner
 	updateTray     func()
 	setTrayVisible func(visible bool)
+	trayAppearance string
 	trayQuitStop   bool        // 退出并停止收信 shows; UI thread
 	trayUp         atomic.Bool // tray is set: read off the UI thread (TrayShown)
 	appUnread      int         // the app icon's badge (SetAppUnread); UI thread
@@ -259,13 +260,13 @@ func (p *platform) BindTray(act trayActions) {
 			p.trayUp.Store(false)
 			return
 		}
-		if icon, err := trayIcon(trayBoxFor(runtime.GOOS)); err != nil {
+		if icon, template, err := trayImage(p.trayAppearance); err != nil {
 			log.Print(err)
-		} else if p.tray, err = mygo.NewTray(mygo.TrayOptions{Icon: icon, IconIsTemplate: true, ToolTip: "Godwit",
+		} else if p.tray, err = mygo.NewTray(mygo.TrayOptions{Icon: icon, IconIsTemplate: template, ToolTip: "Godwit",
 			Menu: menu()}); err != nil {
 			log.Print(err) // no tray here (Linux without an indicator host)
-		} else if p.trayUp.Store(true); runtime.GOOS == "windows" && act.open != nil {
-			p.tray.OnClick(act.open) // Windows opens the app on a left click; the menu stays on the right
+		} else if p.trayUp.Store(true); (runtime.GOOS == "windows" || runtime.GOOS == "linux") && act.open != nil {
+			p.tray.OnClick(act.open) // Primary activation opens the window; keep the context menu on the right.
 		}
 	}
 }
@@ -826,6 +827,10 @@ var logoInk = struct{ x0, y0, x1, y1 float32 }{44, 144, 488, 352}
 // trayIcon draws the Godwit mark in black on transparent, as a macOS
 // template image (the system tints it), its ink centred and box.inkW wide.
 func trayIcon(box trayBox) ([]byte, error) {
+	return trayMark(box, style.RGB(0, 0, 0))
+}
+
+func trayMark(box trayBox, ink style.Color) ([]byte, error) {
 	svg, err := ui.ParseSVG(assets.Logo)
 	if err != nil {
 		return nil, err
@@ -834,7 +839,7 @@ func trayIcon(box trayBox) ([]byte, error) {
 	img := ui.Render(func() {
 		c := ui.Current()
 		c.Root().Style(style.Background(style.Transparent))
-		ui.Icon(svg).Style(style.Width(512*k), style.Height(512*k)).Style(style.TextColor(style.RGB(0, 0, 0)), style.Position(style.Absolute), style.Left(box.w/2-(logoInk.x0+logoInk.x1)/2*k), style.Top(box.h/2-(logoInk.y0+logoInk.y1)/2*k))
+		ui.Icon(svg).Style(style.Width(512*k), style.Height(512*k)).Style(style.TextColor(ink), style.Position(style.Absolute), style.Left(box.w/2-(logoInk.x0+logoInk.x1)/2*k), style.Top(box.h/2-(logoInk.y0+logoInk.y1)/2*k))
 	}, int(box.w), int(box.h), 1)
 	var b bytes.Buffer
 	err = png.Encode(&b, img)

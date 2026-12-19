@@ -43,6 +43,8 @@ type recordingSink struct {
 	notes           []app.Notification
 }
 
+func (s *recordingSink) SetTrayAppearance(string) {}
+
 func (s *recordingSink) SetTrayQuitStop(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

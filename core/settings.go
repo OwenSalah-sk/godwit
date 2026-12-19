@@ -30,6 +30,7 @@ type Settings struct {
 	NoTranslate                                  []string
 	LaunchAtLogin, ShowTrayIcon, UnreadInMenuBar bool
 	UnreadOnAppIcon                              bool
+	TrayIconAppearance                           string `json:",omitempty"` // empty: automatic; light, dark or color
 	// QuitToMenuBar is ⌘Q keeps Godwit in the menu bar (macOS): ⌘Q and the app
 	// menu's Quit hide every window and the Dock icon and leave Godwit running
 	// in the menu bar, still receiving mail, rather than quit. It holds only
@@ -341,6 +342,8 @@ func (st Settings) validate(kept []mask.Rule) error {
 		return false
 	}
 	switch {
+	case !in(st.TrayIconAppearance, "", "light", "dark", "color"):
+		return fmt.Errorf("invalid tray icon appearance %q", st.TrayIconAppearance)
 	case !in(st.Theme, "system", "light", "dark"):
 		return fmt.Errorf("invalid theme %q", st.Theme)
 	case !in(st.Density, "standard", "comfortable"):

@@ -1458,6 +1458,8 @@
   "settings_trusted_sub": "Obrazy zdalne od tych nadawców wczytują się automatycznie, z wyjątkiem folderu Spam",
   "settings_ui_language": "Język interfejsu",
   "settings_ui_language_system": "System ({arg1})",
+  "settings_tray_appearance": "Ikona w zasobniku systemowym",
+  "settings_tray_color": "Kolorowa",
   "settings_show_tray_icon": "Pokazuj ikonę na pasku menu",
   "settings_show_tray_icon_help": "Banery z kodami logowania i ostatnie kody wymagają tej ikony. Bez niej otwieraj Godwita z Docka lub paska zadań.",
   "settings_unread_in_menu_bar": "Pokazuj liczbę nieprzeczytanych na pasku menu",
