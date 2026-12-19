@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"syscall"
@@ -33,6 +34,7 @@ const (
 // syscall.ECONNREFUSED etc. there.
 const (
 	wsaeNetUnreach  syscall.Errno = 10051
+	wsaeConnReset   syscall.Errno = 10054
 	wsaeConnRefused syscall.Errno = 10061
 	wsaeHostUnreach syscall.Errno = 10065
 )
@@ -58,7 +60,8 @@ func Classify(err error) FailureKind {
 		return FailureAuth
 	case errors.As(err, &dnsErr):
 		return FailureDNS
-	case errors.As(err, &errno) && isConnectErrno(errno):
+	case errors.As(err, &errno) && isConnectErrno(errno),
+		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return FailureConnect
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
 		return FailureTimeout
@@ -70,8 +73,8 @@ func Classify(err error) FailureKind {
 
 func isConnectErrno(e syscall.Errno) bool {
 	switch e {
-	case syscall.ECONNREFUSED, syscall.EHOSTUNREACH, syscall.ENETUNREACH,
-		wsaeConnRefused, wsaeHostUnreach, wsaeNetUnreach:
+	case syscall.ECONNREFUSED, syscall.EHOSTUNREACH, syscall.ENETUNREACH, syscall.ECONNRESET,
+		wsaeConnRefused, wsaeHostUnreach, wsaeNetUnreach, wsaeConnReset:
 		return true
 	}
 	return false
