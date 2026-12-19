@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/app"
+	"github.com/godwit-email/godwit/core"
+	"github.com/godwit-email/godwit/internal/theme"
 	"github.com/godwit-email/godwit/webui"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,6 +49,12 @@ type testReaderShell struct {
 	onLoad, capture  func()
 	loadErr, sendErr error
 	events           []webui.ReaderBinding
+	backgrounds      []string // SetBackgroundColor's calls
+}
+
+func (s *testReaderShell) SetBackgroundColor(c string) error {
+	s.backgrounds = append(s.backgrounds, c)
+	return nil
 }
 
 func (s *testReaderShell) Page() *mygo.Page { return &s.page }
@@ -241,4 +249,33 @@ func TestReaderShellDropAndFailureCleanup(t *testing.T) {
 			assert.False(t, registered)
 		})
 	}
+}
+
+// The reader's web view is filled with the panel's color behind a transparent page: a change of the
+// dark theme gives the live view and the idle one the new palette's, in light-dark, as it was made.
+func TestReaderShellsFollowTheDarkTheme(t *testing.T) {
+	prev := syncUpdateChecks
+	syncUpdateChecks = func(bool) {} // updater.Plugin is only registered in main
+	t.Cleanup(func() { syncUpdateChecks = prev })
+	p, _, shells := readerPlatform(t)
+	live1, _, err := p.NewBodyView(1, nil)
+	require.NoError(t, err)
+	_, release2, err := p.NewBodyView(2, nil)
+	require.NoError(t, err)
+	release2(true) // its shell goes idle, kept for the next message
+	require.NotNil(t, p.idleBody)
+	require.Len(t, *shells, 2)
+
+	for _, name := range core.DarkThemes {
+		for _, s := range *shells {
+			s.backgrounds = nil
+		}
+		p.SettingsChanged(core.Settings{Theme: "system", DarkTheme: name})
+		want := lightDark(theme.Light().Background, theme.DarkOf(name).Background)
+		for i, s := range *shells {
+			require.Equal(t, []string{want}, s.backgrounds, "%s: shell %d (live %v)", name, i, s == live1.(*bodyView).shell)
+		}
+	}
+	require.Contains(t, lightDark(theme.Light().Background, theme.DarkOf(core.DarkSlate).Background), "#22272e")
+	require.Equal(t, panelColor(theme.Dark()), panelBackground(), "a new view is made in the palette in effect")
 }

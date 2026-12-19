@@ -65,13 +65,14 @@ func TestKitAvatarImage(t *testing.T) {
 	}
 }
 
-// themed runs body under the tokens the settings give, as the app does.
+// themed runs body under the tokens the settings give, as the app does, in
+// the Midnight dark palette: the design's variables these tests pin are its.
 func themed(body func()) func() { return themedDensity("standard", body) }
 
 func themedDensity(density string, body func()) func() {
 	return func() {
 		c := ui.Current()
-		st := core.Settings{Theme: "system", Density: density, FontSize: 14, BodyFontSize: 14}
+		st := core.Settings{Theme: "system", DarkTheme: core.DarkMidnight, Density: density, FontSize: 14, BodyFontSize: 14}
 		theme.ApplyEach(theme.FromSettings(st, false), theme.FromSettings(st, true))
 		// made anew as the appearance changes (Tester.SetDark), with its tokens
 		ui.DynamicOn(func() bool { return c.Theme().Dark }, func(bool) { body() })

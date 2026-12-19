@@ -265,6 +265,15 @@ func (p *settingsPage) generalView() {
 				})
 			})
 		},
+		func() {
+			settingRow(i18n.T("settings.dark_theme"), i18n.T("settings.dark_theme.help"), func() ui.Element {
+				return ui.Row().Style(s.Gap(theme.ThemeTileGap)).Children(func() {
+					for _, name := range core.DarkThemes {
+						p.darkTile(name)
+					}
+				})
+			})
+		},
 		sel(i18n.T("settings.density"), "", func() ui.Element {
 			l := i18n.T("settings.density")
 			return settingSelect(l, &st.Density, []kit.Option[string]{
@@ -695,42 +704,55 @@ func (p *settingsPage) removeAppDates() {
 }
 
 // themeTile is a small picture of the window in a theme: rail, sidebar and
-// content; "system" is the light window on its left half and the dark one on
-// its right. Its name sits under it, in the foreground once chosen.
+// content; "system" is the light window on its left half and the dark one,
+// in the chosen dark palette, on its right. Its name sits under it, in the
+// foreground once chosen.
 func (p *settingsPage) themeTile(th string) {
+	light, dark := theme.Light(), theme.DarkOf(p.st.DarkTheme)
+	if th == "dark" {
+		light = dark
+	}
+	p.tile(i18n.T("settings.theme."+th), p.st.Theme == th, light, dark, th == "system", func() { p.st.Theme = th })
+}
+
+// darkTile is a themeTile of one of the dark palettes (core.DarkThemes), drawn
+// in its own colors whatever the appearance is.
+func (p *settingsPage) darkTile(name string) {
+	dark := theme.DarkOf(name)
+	p.tile(i18n.T("settings.dark_theme."+name), theme.DarkOf(p.st.DarkTheme).Variant == name, dark, dark, false, func() { p.st.DarkTheme = name })
+}
+
+// tile is a picture with its name under it: the muted name, the foreground
+// once on. pick is its click.
+func (p *settingsPage) tile(label string, on bool, light, dark theme.Tokens, split bool, pick func()) {
 	c := ui.Current()
 	t := theme.Of()
-	label := i18n.T("settings.theme." + th)
 	color := t.Muted
-	if p.st.Theme == th {
+	if on {
 		color = t.Foreground
 	}
 	ui.Column().Style(s.Align(s.Center), s.Gap(ui.Untrack(c.Theme).Space(1.5))).Children(func() {
-		p.themePicture(th, label)
+		p.tilePicture(label, on, light, dark, split, pick)
 		kit.Text(label, t.Text.Xs).Style(s.TextColor(color))
 	})
 }
 
-func (p *settingsPage) themePicture(th, label string) {
+// tilePicture draws the window in light, or with split in light on its left
+// half and in dark on its right, each part cut where the middle crosses it.
+func (p *settingsPage) tilePicture(label string, on bool, light, dark theme.Tokens, split bool, pick func()) {
 	t := theme.Of()
-	on := p.st.Theme == th
-	light, dark := theme.Light(), theme.Dark()
-	if th == "dark" {
-		light = dark
-	}
-	// fill paints a part spanning x0 to x0+w of the picture: in "system", light
-	// left of the picture's middle and dark right of it, each part cut where it crosses.
+	// fill paints a part spanning x0 to x0+w of the picture.
 	fill := func(e ui.Element, x0, w float32, l, d s.Color) ui.Element {
 		f := (theme.ThemeTileWidth/2 - x0) / w
 		switch {
-		case th != "system" || f >= 1:
+		case !split || f >= 1:
 			return e.Style(s.Background(l))
 		case f <= 0:
 			return e.Style(s.Background(d))
 		}
 		return e.Style(ui.GradientFill(ui.LinearGradient{From: l, To: d, Angle: 90, Start: f, End: f}))
 	}
-	b := kit.Pressable(kit.PressableOpts{Bare: true, OnClick: func() { defer live.Bump(); p.st.Theme = th }}).Label(label).Role(ui.RoleRadio).Checked(on).
+	b := kit.Pressable(kit.PressableOpts{Bare: true, OnClick: func() { defer live.Bump(); pick() }}).Label(label).Role(ui.RoleRadio).Checked(on).
 		Style(s.Width(theme.ThemeTileWidth), s.Height(theme.ThemeTileHeight)).Style(s.Radius(t.Radius.Md)).Style(s.Overflow(s.Clip)).Style(s.BorderWidth(theme.Stroke), s.BorderColor(t.Border))
 	fill(b, 0, theme.ThemeTileWidth, light.Window, dark.Window)
 	if on {

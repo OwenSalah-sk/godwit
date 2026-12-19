@@ -24,7 +24,12 @@ import (
 // Settings are the app-wide preferences, stored as one JSON row.
 // ReplyLanguage is "match" (the mail's language) or "reading".
 type Settings struct {
-	Theme, Density                               string
+	Theme, Density string
+	// DarkTheme is the dark palette drawn whenever the app is dark (Theme
+	// "dark", or "system" while the system is): one of DarkThemes. Midnight is
+	// the default (DefaultDarkTheme), "" too, the near-black palette the dark
+	// appearance had before the choice existed. Light mode has one palette.
+	DarkTheme                                    string
 	FontSize, BodyFontSize                       int // BodyFontSize 0 follows FontSize
 	UILanguage, ReadingLanguage, ReplyLanguage   string
 	NoTranslate                                  []string
@@ -284,6 +289,26 @@ func parseSidebarOrder(s string) ([]string, bool) {
 	return order, slices.Equal(sorted, want)
 }
 
+// The dark palettes (Settings.DarkTheme): Midnight is near-black, Dim a soft
+// neutral gray, Graphite a warm gray, Slate a blue-gray. internal/theme
+// draws them.
+const (
+	DarkMidnight = "midnight"
+	DarkDim      = "dim"
+	DarkGraphite = "graphite"
+	DarkSlate    = "slate"
+)
+
+// DarkThemes are the dark palettes in the picker's order, from the darkest.
+var DarkThemes = []string{DarkMidnight, DarkDim, DarkGraphite, DarkSlate}
+
+// DefaultDarkTheme is the palette of a new install, of settings stored before
+// the choice existed, and of an empty or unknown name. To make another the
+// default, change this line, run UPDATE_PREVIEW_THEME=1 go test ./webui -run
+// TestPreviewThemeInSync, and follow the .dark block of web/src/shared/styles.css
+// (TestStylesDarkIsTheDefaultPalette says what differs).
+const DefaultDarkTheme = DarkMidnight
+
 // What leads a list row (Settings.ListRowOrder).
 const (
 	ListRowSender  = "sender"
@@ -320,7 +345,7 @@ const (
 )
 
 func defaultSettings() Settings {
-	return Settings{Theme: "system", Density: "standard", FontSize: 14, SettingsVersion: settingsVersion, ReplyLanguage: "match", RemoteImages: "auto",
+	return Settings{Theme: "system", Density: "standard", DarkTheme: DefaultDarkTheme, FontSize: 14, SettingsVersion: settingsVersion, ReplyLanguage: "match", RemoteImages: "auto",
 		BackgroundReceive: BackgroundReceiveUntilQuit, ShowTrayIcon: true, UnreadOnAppIcon: true, NotifyNewMail: true, NotifyPreview: true, ThreadView: true, BackgroundSync: BackgroundSyncInbox,
 		ThreadCollapse: true, ThreadCollapseThreshold: DefaultThreadCollapse, AutoLabel: true, LabelDisplay: LabelDisplayBoth, JudgeThreshold: 0.8,
 		MCPSend: MCPSendConfirm, MCPHTTPPort: DefaultMCPHTTPPort, SummaryMode: SummaryOff, Masking: true, MaskCategories: defaultMaskCategories(),
@@ -348,6 +373,8 @@ func (st Settings) validate(kept []mask.Rule) error {
 		return fmt.Errorf("invalid theme %q", st.Theme)
 	case !in(st.Density, "standard", "comfortable"):
 		return fmt.Errorf("invalid density %q", st.Density)
+	case st.DarkTheme != "" && !slices.Contains(DarkThemes, st.DarkTheme):
+		return fmt.Errorf("invalid dark theme %q", st.DarkTheme)
 	case !in(st.RemoteImages, "", "auto", "trusted", "ask"):
 		return fmt.Errorf("invalid remote images mode %q", st.RemoteImages)
 	case !in(st.MCPSend, "", MCPSendOff, MCPSendConfirm, MCPSendDirect):

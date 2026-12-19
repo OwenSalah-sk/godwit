@@ -25,7 +25,7 @@ func TestSettingsDefaults(t *testing.T) {
 	s := settingsService(t, t.TempDir(), "")
 	got, err := s.GetSettings(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, Settings{Theme: "system", Density: "standard", FontSize: 14, SettingsVersion: 8, ReplyLanguage: "match",
+	assert.Equal(t, Settings{Theme: "system", Density: "standard", DarkTheme: DefaultDarkTheme, FontSize: 14, SettingsVersion: 8, ReplyLanguage: "match",
 		BackgroundReceive: "until_quit", ShowTrayIcon: true, UnreadOnAppIcon: true, NotifyNewMail: true, NotifyPreview: true, ThreadView: true, ThreadCollapse: true, ThreadCollapseThreshold: 5, RemoteImages: "auto", AutoLabel: true, LabelDisplay: "both", JudgeThreshold: 0.8, BackgroundSync: "inbox",
 		MCPSend: "confirm", MCPHTTPPort: DefaultMCPHTTPPort, SummaryMode: "off", Masking: true, MaskCategories: defaultMaskCategories(),
 		SecurityWarnings: true, VerifiedBadge: true, ProxyMode: "system",
@@ -211,6 +211,54 @@ func TestSettingsValidation(t *testing.T) {
 	got, err := s.GetSettings(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, base, got)
+}
+
+// The dark palette is one of DarkThemes, or "" (the default); it is saved, and a settings row
+// from before the choice existed gets the default (Midnight), whatever its Theme.
+func TestSettingsDarkTheme(t *testing.T) {
+	require.Equal(t, []string{"midnight", "dim", "graphite", "slate"}, DarkThemes)
+	s := settingsService(t, t.TempDir(), "")
+	in, err := s.GetSettings(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, DefaultDarkTheme, in.DarkTheme, "new installs draw the default dark theme")
+
+	for _, name := range append([]string{""}, DarkThemes...) {
+		in.DarkTheme = name
+		_, err := s.SetSettings(t.Context(), in)
+		require.NoError(t, err, name)
+		got, err := s.GetSettings(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, name, got.DarkTheme, "saved")
+	}
+	for _, name := range []string{"neon", "Dim", "dark", " slate", "midnight "} {
+		in.DarkTheme = name
+		_, err := s.SetSettings(t.Context(), in)
+		assert.Error(t, err, name)
+	}
+	got, err := s.GetSettings(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, DarkThemes[len(DarkThemes)-1], got.DarkTheme, "a refused save keeps the last good one")
+
+	for stored, want := range map[string]string{
+		`{"Theme":"dark","SettingsVersion":8}`:                           DefaultDarkTheme, // an existing install, dark by choice
+		`{"Theme":"system","Density":"comfortable","SettingsVersion":8}`: DefaultDarkTheme,
+		`{"SettingsVersion":3}`:                                          DefaultDarkTheme,
+		`{"Theme":"dark","DarkTheme":"midnight","SettingsVersion":8}`:    DarkMidnight,
+		`{"DarkTheme":"slate","Future":1}`:                               DarkSlate,
+		`{"DarkTheme":"","Theme":"dark"}`:                                "", // the default too
+	} {
+		s := settingsService(t, t.TempDir(), "")
+		_, err := s.db.Execute(t.Context(), "INSERT INTO settings(key, value) VALUES ('app', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", stored)
+		require.NoError(t, err)
+		got, err := s.GetSettings(t.Context())
+		require.NoError(t, err, stored)
+		assert.Equal(t, want, got.DarkTheme, stored)
+		_, err = s.SetSettings(t.Context(), got) // loaded, saved, loaded: stable
+		require.NoError(t, err, stored)
+		again, err := s.GetSettings(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, got, again, stored)
+	}
 }
 
 // 自定义 needs a usable address; the other modes keep whatever was typed.

@@ -1053,8 +1053,12 @@ func TestSidebarScrollbarFlushWithContentBorder(t *testing.T) {
 }
 
 // TestVibrancyShowsThroughTopBar: with the window's material on, the top
-// bar is drawn transparent, with the sidebar beside the content.
+// bar is drawn over it as a tint of the window's color (the light one's, and
+// the dark palettes' but Midnight's) or, in Midnight, not at all, with the
+// sidebar beside the content.
 func TestVibrancyShowsThroughTopBar(t *testing.T) {
+	prev := theme.ActiveDark()
+	t.Cleanup(func() { theme.SetDark(prev) })
 	h, _ := withAccount(t)
 	h.app.vibrancy = true
 	live.Bump()
@@ -1066,15 +1070,25 @@ func TestVibrancyShowsThroughTopBar(t *testing.T) {
 	img := h.tt.Image()
 	tint := float32(theme.MaterialTint)
 	// The top bar's middle, above its text: light, the Window tint over the
-	// material, which still shows a little; dark, the material alone.
+	// material, which still shows a little; dark, Midnight's material alone,
+	// the other palettes' Window tint again.
 	if px, want := img.RGBAAt(img.Bounds().Dx()/2, 4).A, uint8(255*tint); px < want-1 || px > want+1 {
 		t.Errorf("top bar alpha %d: want %d, the material showing a little through the tint", px, want)
 	}
 	h.tt.SetDark(true)
-	h.tt.Frame()
-	img = h.tt.Image()
-	if px := img.RGBAAt(img.Bounds().Dx()/2, 4); px.A != 0 {
-		t.Errorf("dark top bar pixel %v: want transparent, the material showing", px)
+	for _, c := range []struct {
+		palette string
+		want    uint8
+	}{{core.DarkMidnight, 0}, {core.DarkDim, uint8(255 * tint)}, {core.DarkSlate, uint8(255 * tint)}} {
+		st := h.app.settings
+		st.DarkTheme = c.palette
+		h.app.changeSettings(st)
+		live.Bump()
+		h.tt.Frame()
+		img = h.tt.Image()
+		if px := img.RGBAAt(img.Bounds().Dx()/2, 4); diff(px.A, c.want) > 1 {
+			t.Errorf("dark top bar in %s: pixel %v, want alpha %d", c.palette, px, c.want)
+		}
 	}
 }
 

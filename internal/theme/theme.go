@@ -21,7 +21,9 @@ import (
 // (amber-500); Danger's red marks one that needs the user. Unread, the blue
 // of the dot beside unread mail (blue-500).
 type Tokens struct {
-	Dark                                                            bool
+	Dark bool
+	// Variant names a dark palette (core.DarkThemes); light tokens have none.
+	Variant                                                         string
 	Window, Sidebar, Background, Foreground, Muted, Border, Primary style.Color
 	PrimaryText, Hover, Success                                     style.Color
 	// GlassBg, GlassBorder and GlassHover are the semantic tokens for frosted liquid glass surfaces
@@ -33,6 +35,11 @@ type Tokens struct {
 	// dark); dialogs and the search palette (Raised at 80%); a bar the
 	// content scrolls under (Background at 85%). GlassBorder edges them.
 	MaterialPopover, MaterialDialog, MaterialBar style.Color
+	// WindowMaterial is what covers the window's material (the vibrancy
+	// behind the sidebar and the title bar): Window at MaterialTint, so the
+	// material still shows through; clear in Midnight, which leaves the
+	// system's dark material as it is.
+	WindowMaterial style.Color
 	// HoverTint is a tint of the foreground for what sits on the window's
 	// material (the page switch's track, the top bar's ghost buttons), which
 	// a solid gray would cover; over white it is Hover's gray.
@@ -122,7 +129,7 @@ const (
 	// Stroke is a control's border (inputs, buttons, checks), which their
 	// heights count, and the room of one: a separator's, a row gap.
 	Stroke       = 1
-	MaterialTint = 0.6 // the light Window's opacity over the window material: lighter, as the design, yet still see-through (its 95% is over a bare wallpaper, not a material)
+	MaterialTint = 0.6 // a Window's opacity over the window material (the light one's, and the dark palettes' but Midnight's): lighter, as the design, yet still see-through (its 95% is over a bare wallpaper, not a material)
 	// Hairline is a border one device pixel wide at any scale, for cards,
 	// panels and dividers: MyGo rounds border widths to whole device pixels,
 	// at least one. Borders only; a box or line this thin rounds away.
@@ -328,7 +335,7 @@ func labels(t Tokens) (out [len(LabelNames)]LabelColor) {
 	for i, name := range LabelNames {
 		switch s, ok := labelSteps[name]; {
 		case !ok && t.Dark:
-			out[i] = LabelColor{t.Primary, p.Neutral800.Color(), p.Neutral700.Color(), p.Neutral300.Color()}
+			out[i] = LabelColor{t.Primary, t.Hover, t.DividerHover, t.Subdued} // neutral-800, -700 and -300 in Midnight
 		case !ok:
 			out[i] = LabelColor{t.Primary, p.Neutral100.Color(), p.Neutral200.Color(), p.Neutral700.Color()}
 		case t.Dark:
@@ -374,30 +381,17 @@ func Light() Tokens {
 		Hover:     p.Neutral100.Color(),
 		GlassBg:   p.White.Color().Alpha(0.70), GlassBorder: p.Neutral950.Color().Alpha(0.12), GlassHover: p.Neutral100.Color().Alpha(0.80),
 		MaterialPopover: p.MacMaterial.Color().Alpha(0.84), MaterialDialog: p.White.Color().Alpha(0.8), MaterialBar: p.White.Color().Alpha(0.85),
+		WindowMaterial: p.Neutral50.Color().Alpha(MaterialTint),
 	})
 }
 
-// Dark is the dark appearance: shadcn neutral's dark values.
-func Dark() Tokens {
-	return status(Tokens{
-		Dark:   true,
-		Window: p.Mid(p.Neutral900, p.Neutral800).Color(), Sidebar: p.Neutral900.Color(),
-		Background: p.Neutral950.Color(), Foreground: p.Neutral50.Color(), Subdued: p.Neutral300.Color(), Muted: p.Neutral400.Color(),
-		Border: p.White.Color().Alpha(0.1), Input: p.White.Color().Alpha(0.15), Ring: p.Neutral500.Color(), Idle: p.Neutral500.Color(), Outline: p.White.Color().Alpha(0.05), DividerHover: p.Neutral700.Color(), MarkTile: p.White.Color(), OnSolid: p.White.Color(), FloatInset: p.White.Color().Alpha(0.2), Raised: p.Neutral900.Color(), Card: p.Neutral900.Color(), Scrim: p.Black.Color().Alpha(0.2), AlertScrim: p.Neutral900.Color().Alpha(0.6),
-		Primary: p.Neutral200.Color(), PrimaryText: p.Neutral900.Color(),
-		HoverTint: p.White.Color().Alpha(0.08),
-		Hover:     p.Neutral800.Color(),
-		GlassBg:   p.Neutral900.Color().Alpha(0.70), GlassBorder: p.White.Color().Alpha(0.15), GlassHover: p.Neutral800.Color().Alpha(0.80),
-		MaterialPopover: p.MacMaterialDark.Color().Alpha(0.8), MaterialDialog: p.Neutral900.Color().Alpha(0.8), MaterialBar: p.Neutral950.Color().Alpha(0.85),
-	})
-}
-
-// FromSettings picks the appearance (Theme "system" follows systemDark), the
-// font sizes, and the density: comfortable rows and paddings are 1.25×.
+// FromSettings picks the appearance (Theme "system" follows systemDark; a
+// dark one is st.DarkTheme's palette), the font sizes, and the density:
+// comfortable rows and paddings are 1.25×.
 func FromSettings(st core.Settings, systemDark bool) Tokens {
 	t := Light()
 	if st.Theme == "dark" || (st.Theme == "system" || st.Theme == "") && systemDark {
-		t = Dark()
+		t = DarkOf(st.DarkTheme)
 	}
 	if st.FontSize > 0 {
 		t.FontSize = float32(st.FontSize)
@@ -412,10 +406,19 @@ func FromSettings(st core.Settings, systemDark bool) Tokens {
 	return sized(t)
 }
 
+type themeKey struct {
+	t, of Tokens
+	own   bool
+}
+
 var (
 	mu     sync.Mutex
-	themes = map[[2]Tokens]*ui.Theme{} // one per Tokens and what Of gives for it, so a window's theme leads back to them
+	themes = map[themeKey]*ui.Theme{} // one per Tokens, what Of gives for it, and whether it follows the appearance
 	tokens = map[*ui.Theme]Tokens{}
+	// own are the themes whose tokens are one appearance's own (ApplyEach's),
+	// where Of follows the appearance: with the adaptive tokens of
+	// ApplySettings, or Apply's one theme, both appearances give Of the same.
+	own = map[*ui.Theme]bool{}
 )
 
 // Mono is the font for code-like text: the system's monospace font.
@@ -423,9 +426,13 @@ const Mono = "monospace"
 
 // Apply makes the window draw with t alone: mygo's theme for t's
 // appearance with t's colors, the system's font and t's font size, and
-// LineUI for every text's lines. Of returns t afterwards.
+// LineUI for every text's lines. Of returns t afterwards. A dark t also
+// makes its palette the one Dark gives.
 func Apply(t Tokens) {
 	c := ui.Current()
+	if t.Dark {
+		SetDark(t.Variant)
+	}
 	c.SetTheme(themeOf(t, t))
 	c.Root().Style(style.LineHeight(LineUI))
 }
@@ -435,6 +442,7 @@ func Apply(t Tokens) {
 // whose colors follow the appearance as they paint.
 func ApplySettings(st core.Settings) {
 	c := ui.Current()
+	SetDark(st.DarkTheme)
 	l, d := FromSettings(st, false), FromSettings(st, true)
 	both := Adaptive(l, d)
 	switch {
@@ -451,19 +459,34 @@ func ApplySettings(st core.Settings) {
 // as the appearance changes, as tests do.
 func ApplyEach(l, d Tokens) {
 	c := ui.Current()
-	c.SetThemes(themeOf(l, l), themeOf(d, d))
+	if d.Dark {
+		SetDark(d.Variant)
+	}
+	c.SetThemes(ownTheme(l), ownTheme(d))
 	c.Root().Style(style.LineHeight(LineUI))
+}
+
+// ownTheme is mygo's theme of t, which Of follows the appearance to.
+func ownTheme(t Tokens) *ui.Theme {
+	return themeFor(t, t, true)
 }
 
 // themeOf is mygo's theme of t, which Of turns back into of.
 func themeOf(t, of Tokens) *ui.Theme {
+	return themeFor(t, of, false)
+}
+
+func themeFor(t, of Tokens, isOwn bool) *ui.Theme {
 	mu.Lock()
 	defer mu.Unlock()
-	k := [2]Tokens{t, of}
+	k := themeKey{t: t, of: of, own: isOwn}
 	th, ok := themes[k]
 	if !ok {
 		th = mygoTheme(t)
 		themes[k], tokens[th] = th, of
+		if isOwn {
+			own[th] = true
+		}
 	}
 	return th
 }
@@ -517,11 +540,26 @@ func mygoTheme(t Tokens) *ui.Theme {
 // without them, the default ones for the window's appearance. Its sizes are
 // read once: a view that ApplySettings' font size or density changes is
 // made again (the App keys its root on them).
+//
+// A view's body calls Of, outside any binding, where MyGo reports a signal
+// read: it is read once and never again. So Of reads the window's theme
+// without following it, as ApplySettings' and Apply's tokens are the same in
+// both appearances (the adaptive colors follow it as they paint); only where
+// they are one appearance's own (ApplyEach's, or the default ones without
+// Apply) does it follow it, so a binding that calls Of is made again with it.
 func Of() Tokens {
-	th := ui.Current().Theme() // followed in a binding: without Apply, the appearance picks the tokens
+	c := ui.Current()
+	th := ui.Untrack(c.Theme)
 	mu.Lock()
 	t, ok := tokens[th]
+	follow := !ok || own[th]
 	mu.Unlock()
+	if follow {
+		th = c.Theme()
+		mu.Lock()
+		t, ok = tokens[th]
+		mu.Unlock()
+	}
 	if ok {
 		return t
 	}

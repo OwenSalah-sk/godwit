@@ -620,6 +620,32 @@ test("dark neutral mail keeps readable text and distinct card and secondary text
   expect(input.html).toBe(html);
 });
 
+// The dark palettes (internal/theme/dark.go) differ in background; the mail's canvas is the theme's.
+const slateTheme: Theme = {
+  ...darkTheme,
+  dark: {
+    "--background": "#22272e",
+    "--foreground": "#c9d4df",
+    "--muted-foreground": "#97a4b3",
+    "--muted": "#39414b",
+  },
+};
+
+test("dark mail sits on the chosen dark theme's background, and follows a change of it", async () => {
+  const html = `<div id="paper" style="background:#fff;color:#111"><p id="primary">Order received</p></div>`;
+  const { doc, win } = await start(body(1, html, { theme: darkTheme }));
+  const paper = () => win.getComputedStyle(doc.getElementById("paper") as HTMLElement);
+  expect(paper().backgroundColor).toBe("rgb(10, 10, 10)"); // Midnight
+  act(() => {
+    for (const receive of h.theme) receive(slateTheme);
+  });
+  const next = await loaded();
+  const slate = next.win.getComputedStyle(next.doc.getElementById("paper") as HTMLElement);
+  expect(slate.backgroundColor).toBe("rgb(34, 39, 46)"); // Slate's #22272e, not a black box on a gray pane
+  const text = next.win.getComputedStyle(next.doc.getElementById("primary") as HTMLElement).color;
+  expect(Number(text.match(/\d+/)?.[0])).toBeGreaterThan(150);
+});
+
 test("first-line and first-letter styles keep their complete original region while ordinary text adapts", async () => {
   let current = await start(body(1, readerPaintFallback, { theme: darkTheme }));
   const style = (id: string) =>

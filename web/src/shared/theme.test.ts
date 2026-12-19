@@ -82,4 +82,21 @@ describe("applyTheme", () => {
       "",
     ]);
   });
+
+  it("swaps the dark palette live, as a theme event with another DarkTheme sends it", () => {
+    stubMedia(true);
+    const root = document.createElement("div");
+    // Every palette sets the same variables (webui's TestThemeOfDarkTheme), with its own values.
+    const palette = (bg: string, fg: string): Theme => ({
+      ...theme("dark"),
+      dark: { "--background": bg, "--foreground": fg },
+    });
+    const fg = () => root.style.getPropertyValue("--foreground");
+    applyTheme(palette("rgb(31 31 31 / 1)", "rgb(227 227 227 / 1)"), root);
+    expect([bg(root), fg()]).toEqual(["rgb(31 31 31 / 1)", "rgb(227 227 227 / 1)"]);
+    // The page applies the next theme over the last, without a reload.
+    applyTheme(palette("rgb(34 39 46 / 1)", "rgb(201 212 223 / 1)"), root);
+    expect([bg(root), fg()]).toEqual(["rgb(34 39 46 / 1)", "rgb(201 212 223 / 1)"]);
+    expect(root.classList.contains("dark")).toBe(true);
+  });
 });

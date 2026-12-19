@@ -331,6 +331,7 @@ type readerShell interface {
 	ui.NativeWebView
 	Page() *mygo.Page
 	CapturePage() ([]byte, error)
+	SetBackgroundColor(color string) error
 	load() error
 	signal(webui.ReaderBinding) error
 	Destroy()
@@ -516,15 +517,27 @@ func (p *platform) NewSignatureView() (ui.NativeWebView, func(int64), func(func(
 // panelBackground is the panel's color for a web view whose page is
 // transparent (the reader's body, the About page's bird): a transparent web
 // view shows the window's material, not the panel. In light-dark, it follows
-// the app's theme as it changes.
-func panelBackground() string {
-	return lightDark(theme.Light().Background, theme.Dark().Background)
+// the app's appearance as it changes, in the dark palette in effect as the
+// view is made (panelColor, as the settings change).
+func panelBackground() string { return panelColor(theme.Dark()) }
+
+// panelColor is panelBackground with dark the dark appearance's tokens.
+func panelColor(dark theme.Tokens) string {
+	return lightDark(theme.Light().Background, dark.Background)
 }
 
 // windowBackground is the window's own fill (theme Window) without a
 // material, in either appearance, as a web view's BackgroundColor.
 func windowBackground() string {
 	return lightDark(theme.Light().Window, theme.Dark().Window)
+}
+
+// setPanelBackground gives a reader shell's web view the panel color color: its
+// page is transparent, so a body shows it, and the dark palette may have changed.
+func setPanelBackground(sh readerShell, color string) {
+	if err := sh.SetBackgroundColor(color); err != nil {
+		log.Printf("the reader's background: %v", err)
+	}
 }
 
 // lightDark is light and dark as a CSS light-dark() color.
@@ -588,7 +601,7 @@ func (p *platform) LatestVersion(ctx context.Context) (string, error) {
 // syncUpdateChecks makes the updater's automatic checks (its updater.json)
 // follow Settings.UpdateChecks, at start and on every change: the setting
 // is the one place they are chosen. The Store's package has no updater.
-func syncUpdateChecks(on bool) {
+var syncUpdateChecks = func(on bool) {
 	if !packaged() && updater.AutomaticChecks() != on {
 		updater.SetAutomaticChecks(on)
 	}
@@ -649,6 +662,15 @@ func (p *platform) Print(message int64) {
 func (p *platform) SettingsChanged(st core.Settings) {
 	if err := webui.ThemeChanged.Broadcast(webui.ThemeOf(st)); err != nil {
 		log.Printf("theme to the pages: %v", err)
+	}
+	// The readers' web views are filled with the dark panel until their pages
+	// paint, and behind a body that is transparent: the chosen palette's.
+	panel := panelColor(theme.DarkOf(st.DarkTheme))
+	for _, v := range p.bodies {
+		setPanelBackground(v.shell, panel)
+	}
+	if p.idleBody != nil {
+		setPanelBackground(p.idleBody.shell, panel)
 	}
 	syncUpdateChecks(st.UpdateChecks)
 	if p.reader != nil {

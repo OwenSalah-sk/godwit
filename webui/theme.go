@@ -13,7 +13,8 @@ import (
 
 // Theme is what a web page needs to look like the native UI: the CSS
 // variables of both appearances (the page picks by Mode, following the
-// system's for "system"), the interface font size and the mail body's.
+// system's for "system"; the dark ones are the palette of the DarkTheme
+// setting), the interface font size and the mail body's.
 type Theme struct {
 	// Mode is the user's choice: "system", "light" or "dark".
 	Mode string `json:"mode"`
@@ -26,7 +27,8 @@ type Theme struct {
 	BodyFontSize float32 `json:"bodyFontSize"`
 }
 
-// ThemeOf is the theme for the user's settings.
+// ThemeOf is the theme for the user's settings: Dark is st.DarkTheme's palette,
+// which a change of it sends to every open page as the theme event.
 func ThemeOf(st core.Settings) Theme {
 	lt, dk := st, st
 	lt.Theme, dk.Theme = "light", "dark"
@@ -40,7 +42,7 @@ func ThemeOf(st core.Settings) Theme {
 // tint a ghost or secondary button takes on hover, and --idle, a disabled
 // label) and the floating
 // input's shadow (--shadow-float: ShadowFloat in the light appearance, the
-// FloatInset inner edge in the dark), the window material's colour (--window)
+// FloatInset inner edge in the dark), the window's colour (--window) and its tint over the window material (--window-material: WindowMaterial)
 // and a card's shadow (--shadow-xs: ShadowXs, black in both), and kit.Dialog's
 // look for web/src/components/dialog.tsx: the panel (--raised), the scrims
 // (--scrim, --alert-scrim), ShadowX2l (--shadow-dialog), the widths
@@ -100,13 +102,13 @@ func ThemeVars(t theme.Tokens) map[string]string {
 	return vars
 }
 
-// windowMaterial is a page's background over the window's material: the
-// light Window tinting it, as the main window's root; clear in the dark.
+// windowMaterial is a page's tint over the window's material: the
+// WindowMaterial token, clear ("transparent") in Midnight.
 func windowMaterial(t theme.Tokens) string {
-	if t.Dark {
+	if t.WindowMaterial.A == 0 {
 		return "transparent"
 	}
-	return css(t.Window.Alpha(theme.MaterialTint))
+	return css(t.WindowMaterial)
 }
 
 // floatShadow is a floating input's box-shadow: ShadowFloat's layers in the

@@ -113,12 +113,12 @@ func (a *App) ComposeView(f *ComposeFrame) func() {
 	return func() {
 		c := ui.Current()
 		type look struct {
-			theme, density string
-			font           int
-			bar            ui.TitleBar
+			theme, darkTheme, density string
+			font                      int
+			bar                       ui.TitleBar
 		}
 		live.On(func() look {
-			return look{a.settings.Theme, a.settings.Density, a.settings.FontSize, c.TitleBar().Get()}
+			return look{a.settings.Theme, a.settings.DarkTheme, a.settings.Density, a.settings.FontSize, c.TitleBar().Get()}
 		}, func(look) {
 			theme.ApplySettings(a.settings)
 			a.composeFrame(f)
@@ -224,11 +224,12 @@ func (a *App) sendLater(f *ComposeFrame, l *laterAsk) {
 	})
 }
 
-// windowFill is a window's own color under its pages: clear over the
-// material, and lighter in the light appearance, the blur still showing.
+// windowFill is a window's own color under its pages: over the material,
+// the appearance's WindowMaterial (a tint of Window, the blur still showing;
+// clear in Midnight).
 func (a *App) windowFill(t theme.Tokens) s.Color {
 	if !a.vibrancy {
 		return t.Window
 	}
-	return s.LightDark(theme.Light().Window.Alpha(theme.MaterialTint), s.Transparent)
+	return t.WindowMaterial
 }
