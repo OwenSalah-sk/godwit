@@ -60,12 +60,16 @@ type attRow struct {
 	contentHash             string // set for a local archive's message: read from its original
 }
 
+const loadAttachmentSQL = `SELECT a.part, a.encoding, a.charset, a.filename, a.content_type, a.size, a.inline, a.cache_path,
+	m.account_id, f.server_ref, l.server_ref, m.content_hash,
+	CASE WHEN ac.recv_protocol = ? AND m.server_id = l.server_ref THEN m.server_id END
+	FROM attachments a JOIN messages m ON m.id = a.message_id JOIN accounts ac ON ac.id=m.account_id
+	LEFT JOIN message_locations l ON l.message_id = m.id AND l.server_ref IS NOT NULL
+	LEFT JOIN folders f ON f.id = l.folder_id
+	WHERE a.id = ?`
+
 func (s *Service) loadAttachment(ctx context.Context, id int64) (attRow, error) {
-	rows, err := s.db.Query(ctx, `SELECT a.part, a.encoding, a.charset, a.filename, a.content_type, a.size, a.inline, a.cache_path,
-		m.account_id, f.server_ref, l.server_ref, m.content_hash,
-		CASE WHEN ac.recv_protocol = ? AND m.server_id = l.server_ref THEN m.server_id END
-		FROM attachments a JOIN messages m ON m.id = a.message_id JOIN accounts ac ON ac.id=m.account_id LEFT JOIN `+serverLocation+`
-		WHERE a.id = ?`, auth.Graph, id)
+	rows, err := s.db.Query(ctx, loadAttachmentSQL, auth.Graph, id)
 	if err != nil {
 		return attRow{}, err
 	}
@@ -597,6 +601,9 @@ func (s *Service) outFile(data []byte, pattern string) (string, error) {
 	return f.Name(), nil
 }
 
+const rawMessageSQL = `SELECT m.account_id, f.server_ref, l.server_ref, m.size
+	` + messageWithServerLocation
+
 // GetRawMessage downloads the message's full original from the server, for a
 // Truncated message or for saving. Messages over MaxMessageBytes give ErrTooLarge.
 // A local archive's message is read from its original file, offline.
@@ -629,8 +636,7 @@ func (s *Service) GetRawMessage(ctx context.Context, messageID int64) ([]byte, e
 	}
 	defer unlock()
 	// Read under the lock: a sync may have moved or deleted it meanwhile.
-	rows, err = s.db.Query(ctx, `SELECT m.account_id, f.server_ref, l.server_ref, m.size
-		FROM messages m LEFT JOIN `+serverLocation+` WHERE m.id = ?`, messageID)
+	rows, err = s.db.Query(ctx, rawMessageSQL, messageID)
 	if err != nil {
 		return nil, err
 	}

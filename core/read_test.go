@@ -15,6 +15,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/backend"
 	"github.com/godwit-email/godwit/backend/imapbackend"
+	"github.com/godwit-email/godwit/core/auth"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/core/internal/testmail"
 	gomail "github.com/godwit-email/godwit/core/mail"
@@ -838,6 +839,8 @@ func TestGetAttachmentNotOnServerAndEvict(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = e.s.GetAttachment(bg, ids[0][0].(int64))
 	assert.ErrorIs(t, err, ErrNotOnServerYet)
+	_, err = e.s.GetRawMessage(bg, e.idOf(t, "a1@x"))
+	assert.ErrorIs(t, err, ErrNotOnServerYet)
 }
 
 func bigAttachment(id string, n int) string {
@@ -1081,6 +1084,19 @@ func TestRebuildSearchIndex(t *testing.T) {
 	assert.Equal(t, 1, search("报销单"))
 	assert.Equal(t, 0, search("stale words"))
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages_fts"))
+}
+
+// A single download must not scan the whole mailbox for server locations.
+func TestServerLocationPlans(t *testing.T) {
+	s := countsStore(t, 1)
+	for name, p := range map[string]string{
+		"GetRawMessage":    plan(t, s, rawMessageSQL, 1),
+		"fetchListHeaders": plan(t, s, listHeadersSQL, 1),
+		"loadAttachment":   plan(t, s, loadAttachmentSQL, auth.Graph, 1),
+	} {
+		t.Logf("%s:\n%s", name, p)
+		assert.Regexp(t, `SEARCH l\b.*\(message_id=\?`, p, name)
+	}
 }
 
 // A message whose body was cut says so, and its full original can be fetched

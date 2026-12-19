@@ -221,6 +221,9 @@ func (s *Service) unsubscribeMethod(ctx context.Context, messageID int64) (Unsub
 	return unsubscribeOf(store.Str(r[1]), store.Str(r[2]), store.Str(r[3])), nil
 }
 
+const listHeadersSQL = `SELECT f.server_ref, l.server_ref, m.list_unsubscribe, m.list_unsubscribe_post, m.list_id
+	` + messageWithServerLocation
+
 // fetchListHeaders gets message's List-* headers from its server location
 // and stores them, as GetRawMessage downloads it; false when it cannot.
 func (s *Service) fetchListHeaders(ctx context.Context, accountID, messageID int64) (*mail.Parsed, bool) {
@@ -230,8 +233,7 @@ func (s *Service) fetchListHeaders(ctx context.Context, accountID, messageID int
 	}
 	defer unlock()
 	// Read under the lock: a sync may have moved, deleted or filled it meanwhile.
-	rows, err := s.db.Query(ctx, `SELECT f.server_ref, l.server_ref, m.list_unsubscribe, m.list_unsubscribe_post, m.list_id
-		FROM messages m LEFT JOIN `+serverLocation+` WHERE m.id = ?`, messageID)
+	rows, err := s.db.Query(ctx, listHeadersSQL, messageID)
 	if err != nil || len(rows.Values) == 0 {
 		return nil, false
 	}

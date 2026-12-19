@@ -291,9 +291,13 @@ const shownFolder = `(SELECT sl.folder_id FROM message_locations sl JOIN folders
 // reads it. Without a comma, as shownFolder.
 const shownFolders = `(SELECT group_concat(sl.folder_id) FROM message_locations sl WHERE sl.message_id = m.id AND sl.shown)`
 
-// serverLocation joins, as l and its folder as f, where the server has message
-// alias m (ADR 0034): one row per folder on Gmail, any of which serves a read.
-const serverLocation = "(message_locations l JOIN folders f ON f.id = l.folder_id) ON l.message_id = m.id AND l.server_ref IS NOT NULL"
+// messageWithServerLocation returns the message even without a server location.
+// On Gmail any of its folders serves a read (ADR 0034). Bind the ID on both
+// sides: SQLite otherwise materializes the join for every message.
+const messageWithServerLocation = `FROM messages m
+	LEFT JOIN (message_locations l JOIN folders f ON f.id = l.folder_id)
+		ON l.message_id = ?1 AND l.server_ref IS NOT NULL
+	WHERE m.id = ?1`
 
 // shownIn is the condition that message alias m shows in one of folders, a
 // parenthesized SQL list or subquery of folder IDs.
