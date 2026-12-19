@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/godwit-email/godwit/core"
+	"github.com/godwit-email/godwit/core/coretest"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/internal/live"
 )
@@ -29,6 +30,38 @@ func idle(h *harness) bool {
 	a, p := h.app, h.app.mail
 	return a.MailReady() && p.viewsKnown && !p.viewsPending() && !p.list.loading && !p.listAgain && !p.waitLoad &&
 		!a.loads.loading && !a.loadAgain && a.refreshStop == nil
+}
+
+func TestMessagesChangedWaitsForRefreshToBump(t *testing.T) {
+	var posted func() // run the post alone: harness.drain adds its own Bump
+	env := coretest.New(t, coretest.WithoutAutoSync())
+	a := New(Deps{Svc: env.Svc, Clock: newFakeClock(), Post: func(f func()) { posted = f }})
+	defer a.Close()
+	a.mail.reader.pre.opens = map[[2]int64]*prefetched{{7, 0}: {}}
+	ev := events.Event{Type: events.MessagesChanged, ThreadIDs: []int64{7}}
+	before := live.Rev()
+	a.postEvent(ev)
+	posted()
+	if n := live.Rev() - before; n != 0 {
+		t.Errorf("MessagesChanged bumped %d times before refresh, want 0", n)
+	}
+	if len(a.mail.reader.pre.opens) != 0 || len(a.dirty) != 1 || a.refreshStop == nil {
+		t.Fatal("MessagesChanged must invalidate prefetch and queue a refresh immediately")
+	}
+
+	a.syncing[1] = true
+	a.postEvent(events.Event{Type: events.Dropped})
+	posted()
+	if a.syncing[1] || live.Rev() == before {
+		t.Fatal("Dropped must clear sync status and bump immediately")
+	}
+
+	a.postEvent(ev)
+	a.cancel()
+	posted()
+	if len(a.dirty) != 2 {
+		t.Fatal("cancelled post changed the refresh queue")
+	}
 }
 
 // mailEvent refreshes for a sync's event of acc and waits until the reads

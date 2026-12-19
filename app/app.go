@@ -213,6 +213,7 @@ type App struct {
 	svc           Service
 	plat          Platform
 	post          func(func())
+	postNoBump    func(func())
 	clock         Clock
 	oauth         OAuthFlow
 	pendingDrafts map[draftRequest]bool
@@ -367,7 +368,7 @@ type App struct {
 func init() { kit.FieldOf = live.FieldOf }
 
 func New(d Deps) *App {
-	a := &App{settings: d.Settings, settingsOK: d.Settings, setLanguage: d.SetLanguage, svc: d.Svc, plat: d.Platform, post: live.Post(d.Post), clock: d.Clock, oauth: d.OAuth, sysLang: d.SystemLanguage, vibrancy: d.Vibrancy, externalAlways: d.ExternalAlways, appUnread: -1, mcpEnv: mcpclients.Local}
+	a := &App{settings: d.Settings, settingsOK: d.Settings, setLanguage: d.SetLanguage, svc: d.Svc, plat: d.Platform, post: live.Post(d.Post), postNoBump: d.Post, clock: d.Clock, oauth: d.OAuth, sysLang: d.SystemLanguage, vibrancy: d.Vibrancy, externalAlways: d.ExternalAlways, appUnread: -1, mcpEnv: mcpclients.Local}
 	kit.Glass = d.Vibrancy // dialogs frost their panels over a window on a material
 	if a.setLanguage == nil {
 		a.setLanguage = func(tag string) { i18n.SetLanguage(cmp.Or(tag, a.sysLang)) }
@@ -422,13 +423,27 @@ func (a *App) Start(ctx context.Context) {
 				if !ok {
 					return
 				}
-				a.onUI(func() { a.onEvent(ev) })
+				a.postEvent(ev)
 			}
 		}
 	}()
 	a.load()
 	a.checkLoginItem()
 	a.after(latestFirst, a.watchLatest)
+}
+
+func (a *App) postEvent(ev events.Event) {
+	if ev.Type != events.MessagesChanged {
+		a.onUI(func() { a.onEvent(ev) })
+		return
+	}
+	// Invalidate prefetch and queue the refresh now. Only the refresh
+	// changes visible state, and its timer already bumps the UI.
+	a.postNoBump(func() {
+		if a.ctx.Err() == nil {
+			a.onEvent(ev)
+		}
+	})
 }
 
 // latestFirst leaves the updater's own check at launch, which may start
