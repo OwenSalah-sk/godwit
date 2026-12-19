@@ -179,6 +179,7 @@ type msgBody struct {
 	stopPaint    func()    // cancels the unresponsive page watchdog
 	glass        bodyGlass // what the frosted header and floating reply card cover of the page, as last told it (BodyGlass)
 	glassSet     bool      // whether glass has been sent since the page last reported its height
+	pan          float32   // the part of a pixel of sideways scrolling the page has yet to get (panBody)
 	translation  *aiRun    // the translated text currently displayed by the page
 
 	manualImages  bool  // only the user's 加载 choice for this message, kept across rebinds
@@ -1849,6 +1850,28 @@ func (r *reader) clearGlass(b *msgBody) {
 	}
 }
 
+// panBody gives b's page a wheel or touchpad move that goes mostly sideways, for a mail wider than
+// the column; any other is left to scroll the reader. The page gets whole pixels: what is left of
+// one adds to the next move.
+func (r *reader) panBody(b *msgBody, ev ui.ScrollEvent) bool {
+	if b.view == nil {
+		return false
+	}
+	dx, dy := ev.DX, ev.DY
+	if dx == 0 && ev.Mods&ui.Shift != 0 { // Shift turns a wheel sideways, as the scroll containers have it
+		dx, dy = dy, 0
+	}
+	if math.Abs(float64(dx)) <= math.Abs(float64(dy)) {
+		return false
+	}
+	b.pan += dx
+	if whole := math.Trunc(float64(b.pan)); whole != 0 {
+		b.pan -= float32(whole)
+		r.p.a.plat.BodyPan(b.view, int(ev.X), int(ev.Y), int(whole))
+	}
+	return true
+}
+
 // openReader is the reader whose message the title bar's actions act on: the
 // thread shown (the one before it while a switch builds), when there is one.
 // None when the list is empty, a draft or the outbox shows, or a view is edited.
@@ -2741,6 +2764,7 @@ func (r *reader) messageBody(m core.MessageSummary) {
 			}
 			return th.Space(6)
 		})))
+		wv.OnScroll(func(ev ui.ScrollEvent) bool { return r.panBody(b, ev) })
 		if goos != "linux" {
 			wv.Style(style.Radius(t.Radius.Xl), style.Overflow(style.Clip))
 		}

@@ -77,6 +77,9 @@ type Platform interface {
 	// it, in CSS pixels: top for the collapsing sticky header and bottom for the
 	// floating reply card. Used when system native glass is unavailable. UI thread only.
 	BodyGlass(view ui.NativeWebView, top, bottom BodyGlassRect)
+	// BodyPan scrolls what a body's page shows at x, y sideways by dx, in CSS
+	// pixels: the page gets no wheel of its own. UI thread only.
+	BodyPan(view ui.NativeWebView, x, y, dx int)
 	// TranslateBody replaces only the body's text nodes; nil shows the original.
 	TranslateBody(message int64, texts map[string]string)
 	// Print prints the message's body page. UI thread only.

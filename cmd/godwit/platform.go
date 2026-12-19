@@ -625,6 +625,14 @@ func (p *platform) BodyGlass(view ui.NativeWebView, top, bottom app.BodyGlassRec
 	}
 }
 
+func (p *platform) BodyPan(view ui.NativeWebView, x, y, dx int) {
+	if v, ok := view.(*bodyView); ok && p.bodies[v.id] == v {
+		if err := webui.ReaderPanned.EmitPage(v.shell.Page(), webui.ReaderPan{Binding: v.id, X: x, Y: y, DX: dx}); err != nil {
+			log.Printf("a sideways scroll to a reader page: %v", err)
+		}
+	}
+}
+
 func (p *platform) TranslateBody(message int64, texts map[string]string) {
 	p.reader.Translate(message, texts)
 }

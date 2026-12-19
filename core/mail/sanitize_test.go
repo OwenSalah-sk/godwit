@@ -407,6 +407,14 @@ func TestSanitizeStyleTokens(t *testing.T) {
 	assert.Equal(t, "#godwit-body .a{color:rgb(1,2,3);width:calc(100% - 4px);}\n", css(t, `.a { color: rgb(1, 2, 3); width: calc(100% - 4px) }`))
 }
 
+// A rule with no selector (Word's @font-face and @page with their names cut off) is dropped, as a
+// browser does: it must not become the whole body's, whose 1in margins would cut the mail off.
+func TestSanitizeStyleNoSelector(t *testing.T) {
+	assert.Equal(t, "#godwit-body .a{color:red;}\n", css(t, `{ font-family: Calibri } { size: 11.0in 17.0in; margin: 1.0in } .a { color: red }`))
+	assert.Equal(t, "#godwit-body .a{color:red;}\n", css(t, `, .a { color: red }`))
+	assert.Equal(t, "", css(t, `@media screen { { margin: 1in } }`))
+}
+
 // A ; where a selector is expected (douceur looped on it forever) is read as
 // a browser does: part of the next rule's selector, which it makes invalid.
 func TestSanitizeStyleStraySemicolon(t *testing.T) {

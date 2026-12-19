@@ -55,6 +55,7 @@ func (p *benchPlatform) DraftChanged(int64)                                     
 func (p *benchPlatform) SettingsChanged(core.Settings)                                    {}
 func (p *benchPlatform) ReloadImages(int64, bool)                                         {}
 func (p *benchPlatform) BodyGlass(ui.NativeWebView, app.BodyGlassRect, app.BodyGlassRect) {}
+func (p *benchPlatform) BodyPan(ui.NativeWebView, int, int, int)                          {}
 func (p *benchPlatform) TranslateBody(int64, map[string]string)                           {}
 func (p *benchPlatform) Print(int64)                                                      {}
 func (p *benchPlatform) CheckForUpdates()                                                 {}

@@ -337,7 +337,8 @@ function useSystemDark(): boolean {
  * load: its height (to Go and to the iframe, so nothing is clipped), ⌘[ ⌘] to Go, links
  * to OpenLink. Remote images are godwit-img: URLs the frame loads itself, from Go's image proxy.
  * The wheel is not its own: the web view scrolls the native reader around it (ScrollToContainer),
- * as over any native element, so a notch glides and a touchpad's moves follow.
+ * as over any native element, so a notch glides and a touchpad's moves follow. Native gives back
+ * the sideways moves (readerPan), for content wider than the column.
  */
 type QuoteTip = { x: number; y: number; arrowOffset: number; open: boolean };
 
@@ -682,6 +683,25 @@ function attach(
       }
     }
   }
+
+  // A sideways scroll goes to the innermost box under the pointer that can still move that way, as
+  // the browser's own wheel would: a wide code block, else the body.
+  offs.push(
+    events.readerPan.on((p) => {
+      if (p.binding !== binding || !current()) return;
+      const f = frame.getBoundingClientRect();
+      const at = doc.elementFromPoint(p.x - f.left, p.y - f.top);
+      for (let el = at && wrap.contains(at) ? at : wrap; ; el = el.parentElement as Element) {
+        if (/^(?:auto|scroll)$/.test(win.getComputedStyle(el).overflowX)) {
+          const was = el.scrollLeft;
+          el.scrollLeft += p.dx;
+          if (el.scrollLeft !== was) break;
+        }
+        if (el === wrap) break;
+      }
+      setTip(null);
+    }),
+  );
 
   // Links: data-href only (Go's sanitizer); nothing else navigates.
   const linkOf = (t: EventTarget | null) =>

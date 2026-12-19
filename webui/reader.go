@@ -90,6 +90,19 @@ type ReaderGlass struct {
 // ReaderGlassed tells a reader page what the bars cover, as it scrolls.
 var ReaderGlassed = mygo.NewEvent[ReaderGlass]("readerGlass")
 
+// ReaderPan is a sideways scroll by DX over X, Y of a reader page, in CSS
+// pixels: native takes the page's wheel, and only the page knows what there
+// is wider than its box.
+type ReaderPan struct {
+	Binding int `json:"binding"`
+	X       int `json:"x"`
+	Y       int `json:"y"`
+	DX      int `json:"dx"`
+}
+
+// ReaderPanned gives a reader page a sideways scroll.
+var ReaderPanned = mygo.NewEvent[ReaderPan]("readerPan")
+
 // ReaderDeps is what Reader needs from the platform. The callbacks post to
 // the UI thread themselves. Each names a registration, not a physical page:
 // the UI thread drops the post if that registration has been released.

@@ -352,6 +352,44 @@ func TestReaderScrollResetsPerThread(t *testing.T) {
 	}
 }
 
+// The page gets the moves that go mostly sideways, which the reader has no use
+// for, in whole pixels; the others still scroll the reader.
+func TestReaderBodyPan(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	m := h.deliverOne(accs[0], coretest.Msg("bob@example.com", accs[0].Email, "Wide", "body"))
+	h.openThread(m.ThreadID)
+	v := h.seeBody(m.ID)
+	r := h.app.mail.reader
+	h.app.BodyHeight(v, m.ID, 3000)
+	live.Bump()
+	h.tt.Frame()
+	h.tt.Advance(2 * theme.MotionBase)
+	pans := func() [][3]int {
+		h.plat.mu.Lock()
+		defer h.plat.mu.Unlock()
+		return slices.Clone(v.pans)
+	}
+	box, _ := h.viewBox(v)
+	at := ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}
+	h.tt.Scroll(at, 30, -4)
+	if got := pans(); len(got) != 1 || got[0][2] != 30 || got[0][0] <= 0 || got[0][1] <= 0 || r.scroll.Y() != 0 {
+		t.Fatalf("pans %v, reader at %v after a sideways move", got, r.scroll.Y())
+	}
+	h.tt.SendScroll(at, ui.ScrollEvent{DY: 40, Mods: ui.Shift}) // a wheel turned sideways
+	if got := pans(); len(got) != 2 || got[1][2] != 40 || r.scroll.Y() != 0 {
+		t.Fatalf("pans %v, reader at %v after a wheel with Shift", got, r.scroll.Y())
+	}
+	h.tt.Scroll(at, -0.6, 0)
+	h.tt.Scroll(at, -0.6, 0)
+	if got := pans(); len(got) != 3 || got[2][2] != -1 {
+		t.Fatalf("pans %v after two moves of 0.6", got)
+	}
+	h.tt.Scroll(at, 5, 300)
+	if got := pans(); len(got) != 3 || r.scroll.Y() == 0 {
+		t.Fatalf("pans %v, reader at %v after a move down", got, r.scroll.Y())
+	}
+}
+
 // 加载图片 grants the bound message's remote images (Reader.ReloadImages);
 // the notice waits until the page's body has them (BodyBuilt), and offers
 // a retry when reading it failed (BodyFailed). Re-expanding asks again for

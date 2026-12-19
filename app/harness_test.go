@@ -628,6 +628,7 @@ type fakeBodyView struct {
 	discarded    bool // the physical renderer was not fit for reuse
 	translations map[string]string
 	glass        bodyGlass // the last BodyGlass
+	pans         [][3]int  // each BodyPan's x, y, dx
 }
 
 // NewBodyView records "NewBodyView <message>" and makes a fake page;
@@ -676,6 +677,14 @@ func (p *fakePlatform) BodyGlass(view ui.NativeWebView, top, bottom BodyGlassRec
 	defer p.mu.Unlock()
 	if v, ok := view.(*fakeBodyView); ok {
 		v.glass = bodyGlass{top: top, bottom: bottom}
+	}
+}
+
+func (p *fakePlatform) BodyPan(view ui.NativeWebView, x, y, dx int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if v, ok := view.(*fakeBodyView); ok {
+		v.pans = append(v.pans, [3]int{x, y, dx})
 	}
 }
 

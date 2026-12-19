@@ -287,6 +287,9 @@ func scopeSelector(s, scheme string) []string {
 next:
 	for _, g := range splitAt(ts, ",") {
 		g = trimS(g)
+		if len(g) == 0 {
+			continue // no selector at all ({margin:1in}, as Word's @page with its name cut off): a browser drops the rule
+		}
 		for _, t := range g {
 			if !selectorToken(t) {
 				continue next
