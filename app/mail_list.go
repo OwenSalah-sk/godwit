@@ -1600,7 +1600,7 @@ func (p *mailPage) searchHeader() {
 			defer live.Bump()
 			p.runSearch()
 		})
-		live.Page(p.filterChips)
+		live.PageOn(p.filterChipsKey, func(string) { p.filterChips() })
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(th.Space(2))).Children(func() {
 			kit.Text(live.F(p.searchHint), t.Text.Xs).Style(style.TextColor(t.Muted), style.Grow(1), style.Shrink(1))
 			live.Show(p.savableSearch, func() {
