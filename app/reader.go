@@ -80,6 +80,10 @@ type readerPane struct {
 	// open's result is applied.
 	seed *core.OpenedThread
 	pre  prefetchState // the next and previous rows' opens, read ahead (reader_prefetch.go)
+	// suppressSummary is the [ThreadID, MessageID] of the next session opened
+	// programmatically (core.OpenMessage / godwit://message) so automatic AI
+	// summaries and quick replies do not run on initial display.
+	suppressSummary [2]int64
 }
 
 // session is the thread, or message, the pane shows: from the route naming
@@ -92,6 +96,9 @@ type session struct {
 
 	key [2]int64        // the route's ThreadID and MessageID shown
 	why core.ViewReason // why it is in the view shown
+	// noAutoSummary suppresses automatic AI summaries, gists and quick replies
+	// on initial display when opened programmatically (OpenMessage / godwit://message).
+	noAutoSummary bool
 
 	deadline  *core.Deadline // its 回复日期 in effect, nil for none
 	unreplied bool           // its 回复状态 is 未回复: with no date, the 等你处理 line offers 设回复日期
@@ -141,7 +148,11 @@ type session struct {
 // newSession starts the session of thread k.
 func (p *readerPane) newSession(k [2]int64) *session {
 	p.visits++
-	return &session{visit: p.visits, key: k, open: map[int64]bool{}, historyOpen: map[int64]bool{}, bodies: map[int64]*msgBody{}}
+	noAuto := k[0] != 0 && p.suppressSummary == k
+	if k[0] != 0 {
+		p.suppressSummary = [2]int64{}
+	}
+	return &session{visit: p.visits, key: k, noAutoSummary: noAuto, open: map[int64]bool{}, historyOpen: map[int64]bool{}, bodies: map[int64]*msgBody{}}
 }
 
 // close closes the session's pages and drops what it has under way.
@@ -239,6 +250,12 @@ func (r *reader) sync(reread bool) {
 		r.stopAI()
 		r.session.close()
 		r.session, r.prev = r.prev, nil
+		if k[0] != 0 && r.suppressSummary == k {
+			r.session.noAutoSummary = true
+		}
+		if k[0] != 0 {
+			r.suppressSummary = [2]int64{}
+		}
 		r.visits++
 		r.visit, r.aiCtx, r.aiStop = r.visits, nil, nil // the previous visit's fetches were cancelled
 		for id := range r.open {

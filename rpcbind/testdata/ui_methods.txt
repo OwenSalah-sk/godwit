@@ -25,6 +25,8 @@ InlineImagesStream
 InstallPluginFromRegistryStream
 MCPHTTPToken
 ModelServiceAvatar
+NewProgramDraft
+NewProgramMailtoDraft
 OpenThread
 PluginReadme
 PrepareModelStream

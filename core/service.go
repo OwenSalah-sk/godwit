@@ -120,6 +120,11 @@ type Options struct {
 	// TrayShown reports whether the backend's tray shows Godwit's icon; nil:
 	// it has none (no graphical session).
 	TrayShown func() bool
+	// ShowUI opens what (an OpenTarget) in Godwit's interface for OpenDraft
+	// and OpenMessage: a connected interface is asked on its events, else
+	// the backend starts one. nil: the backend can show no window (no
+	// desktop session), and those return ErrNoWindow.
+	ShowUI func(what string) error
 	// MCPHTTPStatus reports the MCP endpoint over HTTP (ADR 0057) the
 	// backend serves; nil: this process serves none (MCPHTTPUnavailable).
 	MCPHTTPStatus func() MCPHTTPStatus

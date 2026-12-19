@@ -15,8 +15,9 @@ export default {
   copyright: "© 2026 The Godwit Authors",
   icon: "assets/icon.png",
   // Godwit as the mail app: macOS's Info.plist and Linux's desktop entry offer it
-  // for mailto (the MSIX declares it in msix.yml); links reach OnOpenURL (cmd/godwit/gui.go).
-  urlSchemes: ["mailto"],
+  // for mailto (the MSIX declares it in msix.yml); godwit: links are Godwit's own
+  // (ADR 0070). Both reach OnOpenURL (cmd/godwit/gui.go).
+  urlSchemes: ["mailto", "godwit"],
   main: "./cmd/godwit",
   devUrl: "http://localhost:5173",
   devCommand: "cd web && bun run dev",

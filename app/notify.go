@@ -23,6 +23,10 @@ const noteDedupe = 5 * time.Second
 // before the first load waits for it. A click taken already is dropped: the
 // backend and the interface may both be given it.
 func (a *App) NotificationClicked(id string) {
+	a.openNotification(id, false)
+}
+
+func (a *App) openNotification(id string, suppressAutoSummary bool) {
 	defer live.Bump()                                      // called from the platform, outside the view's handlers
 	if num, ok := strings.CutPrefix(id, "mcp_send:"); ok { // its card shows over the page, which stays
 		a.plat.ShowWindow()
@@ -64,6 +68,9 @@ func (a *App) NotificationClicked(id string) {
 		case ok:
 			if a.settings.ThreadView {
 				r.MessageID = 0 // the whole thread, as the list opens it
+			}
+			if suppressAutoSummary && r != a.route {
+				a.mail.reader.suppressSummary = [2]int64{r.ThreadID, r.MessageID}
 			}
 			a.navigate(r)
 		}
@@ -113,23 +120,25 @@ func (a *App) showUnread(inbox int) {
 // new compose window.
 const OpenWindow, OpenCompose = "window", "compose"
 
-// Open shows what a launch (godwit --open, or a mailto: link the system
-// hands Godwit as its mail app) or the backend's tray asks for: OpenWindow,
-// OpenCompose, a mailto: link (a draft it fills, from the default account),
-// or else a notification id (NotificationClicked).
+// Open shows what a launch (godwit --open, or a mailto: or godwit: link the
+// system hands Godwit), the backend's tray or a program (core.OpenDraft,
+// OpenMessage) asks for: OpenWindow, OpenCompose, a draft (draft:<id>) in
+// its compose window, a mailto: or godwit: link (openTarget), or else a
+// notification id such as message:<id> (NotificationClicked).
 func (a *App) Open(what string) {
 	defer live.Bump() // called from the platform, outside the view's handlers
-	mailto := IsMailto(what)
+	_, draft := core.ParseOpenTarget(what, core.OpenDraftPrefix)
+	link := draft || IsOpenURL(what)
 	switch {
 	case what == OpenWindow:
 		a.plat.ShowWindow()
-	case !a.loaded && (what == OpenCompose || mailto): // no account to write from yet: after the first load, as a click waits
+	case !a.loaded && (what == OpenCompose || link): // no account to write from yet: after the first load, as a click waits
 		a.plat.ShowWindow()
 		a.noteFirst = what
 	case what == OpenCompose:
 		a.Compose()
-	case mailto:
-		a.mailto(what, 0)
+	case link:
+		a.openTarget(what)
 	default:
 		a.NotificationClicked(what)
 	}

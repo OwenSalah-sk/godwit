@@ -49,6 +49,14 @@ func TestProgramDraftMarked(t *testing.T) {
 	d, err = e.Svc.GetDraft(ctx, d.ID)
 	require.NoError(t, err)
 	assert.True(t, d.FromProgram)
+
+	// The UI's programmatic helpers mark drafts created from external links.
+	pd, err := e.Svc.NewProgramDraft(ui, acc.ID, "new", 0)
+	require.NoError(t, err)
+	assert.True(t, pd.FromProgram)
+	pmd, err := e.Svc.NewProgramMailtoDraft(ui, acc.ID, "mailto:bob@example.com?subject=Hi")
+	require.NoError(t, err)
+	assert.True(t, pmd.FromProgram)
 }
 
 // 批准并发送 sends exactly the revision approved, and only a program's draft;

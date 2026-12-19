@@ -44,6 +44,8 @@ MoveFrom
 MoveToRole
 NewDraft
 NewMailtoDraft
+NewProgramDraft
+NewProgramMailtoDraft
 OpenThread
 PluginCards
 PluginTags

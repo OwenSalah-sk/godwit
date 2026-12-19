@@ -7,6 +7,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/godwit-email/godwit/core"
 	gomail "github.com/godwit-email/godwit/core/mail"
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/kit"
@@ -52,16 +53,29 @@ func IsMailto(link string) bool {
 // mailto starts a new draft from account acc (0: the default one) as the
 // link fills it (core.NewMailtoDraft), and opens it in a compose window.
 func (a *App) mailto(link string, acc int64) {
+	a.mailtoWith(link, acc, false)
+}
+
+func (a *App) mailtoWith(link string, acc int64, fromProgram bool) {
 	if acc == 0 {
 		acc = a.defaultAccount()
 	}
 	var id int64
 	a.do(func(ctx context.Context) error {
-		d, err := a.svc.NewMailtoDraft(ctx, acc, link)
+		var d core.Draft
+		var err error
+		if fromProgram {
+			d, err = a.svc.NewProgramMailtoDraft(ctx, acc, link)
+		} else {
+			d, err = a.svc.NewMailtoDraft(ctx, acc, link)
+		}
 		id = d.ID
 		return err
 	}, func(err error) {
 		if err != nil {
+			if fromProgram {
+				a.plat.ShowWindow()
+			}
 			a.toastErr(err)
 			return
 		}

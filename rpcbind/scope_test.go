@@ -28,13 +28,14 @@ import (
 // call with B's IDs answers exactly as with IDs that never existed, writing
 // nothing; full and ui still see B, and so does mcp once the scope is lifted.
 func TestMCPScopeHidesOtherAccounts(t *testing.T) {
-	e := coretest.New(t, coretest.WithoutAutoSync())
+	var shown []string // what OpenDraft and OpenMessage put on screen
+	e := coretest.New(t, coretest.WithoutAutoSync(), coretest.WithShowUI(func(what string) error { shown = append(shown, what); return nil }))
 	ctx := t.Context()
 	a := e.AddAccount(t, "alice@example.com")
 	b := e.AddAccount(t, "bert@leak.example")
 	e.Deliver(t, a.ID, "INBOX", coretest.Msg("carol@example.com", "alice@example.com", "Hello", "Plain text."))
 	e.Deliver(t, b.ID, "INBOX", coretest.Msg("Zq7 Sender <zq7@leak.example>", "bert@leak.example", "Zq7 subject", "Zq7 body, please reply by Friday.",
-		coretest.Attachment("zq7.txt", "text/plain", []byte("zq7"))))
+		coretest.MessageID("zq7-b@leak.example"), coretest.Attachment("zq7.txt", "text/plain", []byte("zq7"))))
 	inbox := func(acc int64) core.MessageSummary {
 		for _, f := range must(t)(e.Svc.ListFolders(ctx, acc)).([]core.Folder) {
 			if f.Role == "inbox" {
@@ -131,6 +132,12 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 		}
 		return gone
 	}
+	pickMID := func(withB bool, mid string) string {
+		if withB {
+			return mid
+		}
+		return "gone@example.com"
+	}
 	revOf := func(id int64) int64 { return must(t)(e.Svc.GetDraft(ctx, id)).(core.Draft).Revision }
 	rev := func() int64 { return revOf(bDraft.ID) }
 	tomorrow := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
@@ -170,6 +177,11 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(bool) []any { return []any{0, "Hello", 50} },
 			func(bool) []any { return []any{c.ID, "zq7", 50} },
 		},
+		"FindMessagesByMessageID": {
+			func(w bool) []any { return []any{pickMID(w, "<zq7-b@leak.example>")} },
+			func(w bool) []any { return []any{pickMID(w, "zq7-kick@x")} },
+			func(bool) []any { return []any{"cora-plan@x"} },
+		},
 		"SearchContacts": {func(bool) []any { return []any{"zq7", 50} }, func(bool) []any { return []any{"", 50} }},
 		"ListDrafts":     {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{c.ID} }},
 		"ListDraftsPage": {func(w bool) []any { return []any{pick(w, b.ID), "", 0} }, func(bool) []any { return []any{c.ID, "", 0} }},
@@ -194,6 +206,14 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(w bool) []any {
 				return []any{core.Draft{AccountID: c.ID, Mode: "reply", SourceMessageID: pick(w, cArchived.ID), Subject: "edited"}}
 			},
+		},
+		"OpenDraft": {
+			func(w bool) []any { return []any{pick(w, bDraft.ID)} },
+			func(w bool) []any { return []any{pick(w, cDraft.ID)} },
+		},
+		"OpenMessage": {
+			func(w bool) []any { return []any{pick(w, bMsg.ID)} },
+			func(w bool) []any { return []any{pick(w, cArchived.ID)} },
 		},
 		"ListIdentities": {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{0} }},
 		"SetDraftFrom": {
@@ -300,6 +320,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	assert.Empty(t, e.Sent(c.ID))
 	assert.Empty(t, must(t)(e.Svc.PendingMCPSends(ctx)), "no send of B's or C's draft asked for")
 	assert.Empty(t, auditRows(t, e.DataDir), "a call outside the scope, as one on nothing, is not audited")
+	assert.Empty(t, shown, "nothing outside the scope put on screen")
 
 	var accs []core.Account
 	require.NoError(t, mcp.Call(ctx, "ListAccounts", &accs))

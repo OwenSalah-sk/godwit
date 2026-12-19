@@ -68,6 +68,7 @@ For the Microsoft Store version, verify `Godwit.exe` in its install folder (`Get
 godwit [--data-dir DIR]                                the desktop app
 godwit --headless [--data-dir DIR]                     serve the Local API without a window
 godwit call [--data-dir DIR] METHOD [JSON_ARGS_ARRAY]  call the running Godwit once
+godwit open [--data-dir DIR] TARGET                    show TARGET in Godwit's window
 godwit mcp [--data-dir DIR]                            an MCP server on stdio for agents
 godwit mcp --relay [--data-dir DIR] [--url URL]        the same tools on stdio, through MCP over HTTP
 godwit mcp token [--data-dir DIR] [--header-json] [--rotate]
@@ -76,6 +77,18 @@ godwit dev-sync-db                                    replace the dev database f
 godwit --version
 ```
 
+### Show a draft or a message from a script
+
+A program can prepare a draft and put it on screen for you to review; nothing is sent until you click Send ([ADR 0070](docs/adr/0070-open-from-outside.md)). With the Local API on:
+
+```sh
+godwit call FindMessagesByMessageID '["<CAF=abc@mail.example.com>"]'  # account, thread and folder of each copy
+godwit call NewDraft '[3,"reply",123]'                                 # account 3, a reply to message 123
+godwit call OpenDraft '[45]'                                           # draft 45 in a compose window
+godwit call OpenMessage '[123]'                                        # message 123 in the main window
+```
+
+`godwit open TARGET` does the same without the Local API: `draft:45`, `message:123`, `compose`, a `mailto:` link, or a `godwit:` link such as `godwit://reply?message-id=<id@host>&body=Thanks` or `godwit://compose?to=a@example.com&subject=Hi`.
 ### MCP over HTTP
 
 For MCP apps that connect to a URL rather than start a command, turn on **Serve MCP over HTTP** under **Settings › Intelligence › AI apps** (with the Local API on). Godwit's background process then serves the same tools as `godwit mcp` at `http://127.0.0.1:47620/mcp` (the port is a setting), to clients that send `Authorization: Bearer <token>` ([ADR 0057](docs/adr/0057-backend-serves-mcp-over-http.md)). `godwit mcp token` prints the token; for Claude Code:

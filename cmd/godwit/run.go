@@ -19,6 +19,8 @@ const usage = `usage:
   godwit [--data-dir DIR]                                the desktop app
   godwit --headless [--data-dir DIR]                     serve the Local API without a window
   godwit call [--data-dir DIR] METHOD [JSON_ARGS_ARRAY]  call the running Godwit once
+  godwit open [--data-dir DIR] TARGET                    show TARGET in Godwit's window: draft:ID, message:ID,
+                                                         compose, a mailto: or a godwit: link
   godwit mcp [--data-dir DIR]                            an MCP server on stdio for agents: read mail, write drafts
   godwit mcp --relay [--data-dir DIR] [--url URL]        the same tools on stdio, through Godwit's MCP over HTTP
   godwit mcp token [--data-dir DIR] [--header-json] [--rotate]
@@ -36,6 +38,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if len(args) > 0 && args[0] == "call" {
 		return call(ctx, args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "open" {
+		return openCmd(args[1:], stderr)
+	}
 	if len(args) > 0 && args[0] == "mcp" {
 		return mcpCmd(ctx, args[1:], stdin, stdout, stderr)
 	}
@@ -52,8 +57,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
-	// mailto: links, Godwit being the mail app, reach mygo's OnOpenURL (gui).
-	if i := slices.IndexFunc(fs.Args(), func(a string) bool { return !app.IsMailto(a) }); i >= 0 {
+	// mailto: and godwit: links, Godwit being their handler, reach mygo's OnOpenURL (gui).
+	if i := slices.IndexFunc(fs.Args(), func(a string) bool { return !app.IsOpenURL(a) }); i >= 0 {
 		fmt.Fprintf(stderr, "godwit: unknown command %q\n", fs.Arg(i))
 		fs.Usage()
 		return 2
@@ -75,7 +80,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 
 // openArg is what a launch's args ask the interface to open (--open, as run
 // parses it), app.OpenWindow when nothing: a second launch hands them to the
-// running interface (OnSecondInstance).
+// running interface (OnSecondInstance). A mailto: or godwit: link among them
+// reaches OnOpenURL instead.
 func openArg(args []string) string {
 	for i, a := range args {
 		name, v, eq := strings.Cut(strings.TrimLeft(a, "-"), "=")

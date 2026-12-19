@@ -28,7 +28,7 @@ var interactiveMethods = map[string]bool{
 	"AllAccountLabels": true, "GetSettings": true, "LabelModelReady": true, "TaskModel": true,
 	"ModelName": true, "AccountIcon": true, "ListAddressBooks": true, "SetUIForeground": true,
 	// Compose.
-	"NewDraft": true, "NewMailtoDraft": true, "GetDraft": true, "SaveDraft": true,
+	"NewDraft": true, "NewMailtoDraft": true, "NewProgramDraft": true, "NewProgramMailtoDraft": true, "GetDraft": true, "SaveDraft": true,
 	"DeleteDraftIfEmpty": true, "AddAttachment": true, "AddAttachmentAt": true, "RemoveAttachment": true,
 	"RemoveAttachmentAt": true, "SetDraftAccount": true, "SetDraftFrom": true, "ListIdentities": true,
 	"SimpleLogin": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true, "SetDraftFromSimpleLoginAlias": true, "ListOutbox": true, "DraftAttachmentFiles": true,

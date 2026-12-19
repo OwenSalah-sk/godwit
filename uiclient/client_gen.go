@@ -321,6 +321,10 @@ func (cl *Client) Find(ctx context.Context, q core.FindQuery) (core.FindResult, 
 	return call[core.FindResult](cl, ctx, "Find", q)
 }
 
+func (cl *Client) FindMessagesByMessageID(ctx context.Context, messageID string) ([]core.MessageRef, error) {
+	return call[[]core.MessageRef](cl, ctx, "FindMessagesByMessageID", messageID)
+}
+
 func (cl *Client) FirstTimeRecipients(ctx context.Context, addrs []string) ([]string, error) {
 	return call[[]string](cl, ctx, "FirstTimeRecipients", addrs)
 }
@@ -563,6 +567,14 @@ func (cl *Client) NewDraft(ctx context.Context, accountID int64, mode string, so
 
 func (cl *Client) NewMailtoDraft(ctx context.Context, accountID int64, link string) (core.Draft, error) {
 	return call[core.Draft](cl, ctx, "NewMailtoDraft", accountID, link)
+}
+
+func (cl *Client) NewProgramDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (core.Draft, error) {
+	return call[core.Draft](cl, ctx, "NewProgramDraft", accountID, mode, sourceMessageID)
+}
+
+func (cl *Client) NewProgramMailtoDraft(ctx context.Context, accountID int64, link string) (core.Draft, error) {
+	return call[core.Draft](cl, ctx, "NewProgramMailtoDraft", accountID, link)
 }
 
 func (cl *Client) OpenThread(ctx context.Context, threadID int64, messageID int64) (core.OpenedThread, error) {

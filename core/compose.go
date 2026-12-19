@@ -212,6 +212,13 @@ func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, so
 	return s.GetDraft(ctx, d.ID)
 }
 
+// NewProgramDraft is NewDraft marked FromProgram (ADR 0043). The UI uses it
+// for drafts created from external godwit: links so they stay distinguishable
+// from user-authored drafts.
+func (s *Service) NewProgramDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (Draft, error) {
+	return s.NewDraft(withProgram(ctx), accountID, mode, sourceMessageID)
+}
+
 // buildDraft is NewDraft's draft before it is saved: addresses, subject,
 // quote and signature, without attachments.
 func (s *Service) buildDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (Draft, error) {

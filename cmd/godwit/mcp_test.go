@@ -40,7 +40,7 @@ func TestMCPOverStdio(t *testing.T) {
 		t.Fatal(err)
 	}
 	res, err := cs.ListTools(t.Context(), nil)
-	if err != nil || len(res.Tools) != 18 {
+	if err != nil || len(res.Tools) != 21 {
 		t.Fatalf("ListTools = %v, %v", res, err)
 	}
 	text, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_accounts"})
