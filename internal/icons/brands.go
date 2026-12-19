@@ -62,5 +62,8 @@ func Brand(id string) *ui.Bitmap {
 			brands[name] = ui.NewBitmap(img)
 		}
 	})
+	if id == "microsoft365" {
+		return brands["outlook"]
+	}
 	return brands[id]
 }

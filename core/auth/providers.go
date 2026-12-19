@@ -127,8 +127,8 @@ func table() []Provider {
 		{ID: "outlook", Name: "Outlook", Domains: []string{"outlook.com", "hotmail.com", "live.com", "live.cn", "msn.com", "hotmail.co.uk", "outlook.jp"},
 			Entries: append(IMAPSMTP(tls("outlook.office365.com"), Server{"smtp-mail.outlook.com", 587, conn.StartTLS}, "oauth"),
 				Entry{Graph, Server{"graph.microsoft.com", 443, conn.TLS}, "oauth"}),
-			// Personal accounts only. consumers, not common: common rejects personal accounts for our
-			// (unverified) app despite its audience. Work accounts would be their own provider on organizations.
+			// Keep personal accounts on consumers: common rejects them for this unverified client.
+			// Work and school accounts use organizations and may require admin consent.
 			OAuth: &OAuthConfig{
 				ClientID: MicrosoftClientID,
 				AuthURL:  "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",
@@ -140,6 +140,16 @@ func table() []Provider {
 				TokenParams: map[string]string{"scope": outlookScopes},
 				GraphSend:   GraphMailSend,
 				GraphRead:   GraphMailReadWrite,
+			}},
+		{ID: "microsoft365", Name: "Microsoft 365",
+			Entries: []Entry{{Graph, Server{"graph.microsoft.com", 443, conn.TLS}, "oauth"}},
+			OAuth: &OAuthConfig{
+				ClientID:  MicrosoftClientID,
+				AuthURL:   "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize",
+				TokenURL:  "https://login.microsoftonline.com/organizations/oauth2/v2.0/token",
+				Scopes:    []string{"openid", "email", "offline_access", GraphMailReadWrite, GraphMailSend},
+				GraphSend: GraphMailSend,
+				GraphRead: GraphMailReadWrite,
 			}},
 		{ID: "netease163", Name: "163 Mail", Domains: []string{"163.com"},
 			Entries: IMAPSMTP(tls("imap.163.com"), smtps("smtp.163.com"), "authorization_code"), HelpURL: neteaseHelp},

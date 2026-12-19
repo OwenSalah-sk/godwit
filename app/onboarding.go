@@ -56,7 +56,12 @@ var otherProvider = auth.Provider{ID: "other", Entries: auth.IMAPSMTP(auth.Serve
 // imapOf, smtpOf and loginOf are p's IMAP and SMTP servers and how they sign in.
 func imapOf(p auth.Provider) auth.Server { return p.Entry(auth.IMAP).Server }
 func smtpOf(p auth.Provider) auth.Server { return p.Entry(auth.SMTP).Server }
-func loginOf(p auth.Provider) string     { return p.Entry(auth.IMAP).Login }
+func loginOf(p auth.Provider) string {
+	if canGraph(p) && imapOf(p).Host == "" {
+		return p.Entry(auth.Graph).Login
+	}
+	return p.Entry(auth.IMAP).Login
+}
 
 // onboarding adds an account: the first-run page (window) or the settings
 // sheet. Steps: pick a provider, then a password or a browser sign-in, then
@@ -339,7 +344,7 @@ func (o *onboarding) next() {
 
 // choose takes p's servers and goes to its sign-in.
 func (o *onboarding) choose(p auth.Provider) {
-	manualTile := imapOf(p).Host == ""
+	manualTile := imapOf(p).Host == "" && !canGraph(p)
 	if feishuOrLark(p) && o.detectedFor == o.email && feishuOrLark(o.detected) {
 		p = o.detected // the 飞书/Lark tile for an address already found
 	}
@@ -1446,8 +1451,14 @@ func (o *onboarding) oauthView() {
 	if sub == "" {
 		sub = i18n.T("onboarding.oauth.sub")
 	}
-	o.providerHeader(sub)
-	if canGraph(o.prov) {
+	if o.prov.ID == "microsoft365" {
+		o.providerHeader("")
+		kit.Text(i18n.T("onboarding.microsoft365.consent"), t.Text.Sm).
+			Style(style.TextColor(t.Muted), style.LineHeight(theme.LineProse), style.Width(style.Fill))
+	} else {
+		o.providerHeader(sub)
+	}
+	if canGraph(o.prov) && imapOf(o.prov).Host != "" {
 		protos := []string{auth.Graph, ""}
 		ui.Field(i18n.T("onboarding.protocol"), func() {
 			sel := max(slices.Index(protos, o.proto), 0)
@@ -1457,10 +1468,10 @@ func (o *onboarding) oauthView() {
 				o.proto = protos[sel]
 			})
 		}).Style(style.FontSize(t.Text.Xs), style.TextColor(t.Muted))
-		if !o.signIn.waiting() && o.oauthErr == nil {
-			primary(i18n.T("onboarding.own_client.signin"), false).OnClick(live.H(o.startOAuth))
-			return
-		}
+	}
+	if canGraph(o.prov) && !o.signIn.waiting() && o.oauthErr == nil {
+		primary(i18n.T("onboarding.own_client.signin"), false).OnClick(live.H(o.startOAuth))
+		return
 	}
 	kit.Card(ui.Column(), kit.ToneOutline).Style(style.Gap(th.Space(3))).Style(style.Padding(th.Space(5))).Style(style.BorderStyle(style.Dashed)).Style(style.Align(style.Center)).Children(func() {
 		if o.oauthErr != nil {

@@ -149,7 +149,7 @@ func TestDetectRejectsBadAddress(t *testing.T) {
 }
 
 func TestProvidersComplete(t *testing.T) {
-	want := []string{"gmail", "outlook", "netease163", "netease126", "qq", "exmail", "feishu", "lark", "dingtalk", "icloud", "yahoo", "aol", "fastmail"}
+	want := []string{"gmail", "outlook", "microsoft365", "netease163", "netease126", "qq", "exmail", "feishu", "lark", "dingtalk", "icloud", "yahoo", "aol", "fastmail"}
 	ps := auth.ListProviders()
 	if len(ps) != len(want) {
 		t.Fatalf("got %d providers", len(ps))
@@ -157,6 +157,20 @@ func TestProvidersComplete(t *testing.T) {
 	for i, p := range ps {
 		if p.ID != want[i] {
 			t.Errorf("order[%d] = %s, want %s", i, p.ID, want[i])
+		}
+		if p.ID == "microsoft365" {
+			g := p.Entry(auth.Graph)
+			if len(p.Entries) != 1 || g.Host != "graph.microsoft.com" || g.Security != conn.TLS || g.Port != 443 || g.Login != "oauth" {
+				t.Fatalf("bad business provider: %+v", p.Entries)
+			}
+			const base = "https://login.microsoftonline.com/organizations/oauth2/v2.0/"
+			c := p.OAuth
+			if c == nil || c.ClientID == "" || c.AuthURL != base+"authorize" || c.TokenURL != base+"token" ||
+				c.GraphRead != auth.GraphMailReadWrite || c.GraphSend != auth.GraphMailSend ||
+				!slices.Equal(c.Scopes, []string{"openid", "email", "offline_access", auth.GraphMailReadWrite, auth.GraphMailSend}) {
+				t.Fatal("expected organizational Graph authorization without IMAP/SMTP scopes")
+			}
+			continue
 		}
 		for _, s := range []auth.Entry{p.Entry(auth.IMAP), p.Entry(auth.SMTP)} {
 			if s.Host == "" || s.Port <= 0 || s.Security == conn.None || s.Security == "" {
