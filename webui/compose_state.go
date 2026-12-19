@@ -94,16 +94,22 @@ type ComposeState struct {
 	Bcc     []string `json:"bcc"`
 	ReplyTo string   `json:"replyTo"`
 	Subject string   `json:"subject"`
-	// Body is the editable part as sanitized HTML.
+	// Body is the editable part as sanitized HTML; a plain draft's is its
+	// text's paragraphs (mail.PlainHTML), whatever wrote it.
 	Body string `json:"body"`
-	// Quote is read-only plain text. SignatureHTML is the signature as
-	// sanitized HTML, its images as data: URLs (core.SignatureShown), ""
-	// for none: the page shows it as is, read-only.
+	// Quote is read-only plain text: a plain draft's as it is sent, its
+	// lines after "> ". SignatureHTML is the signature as sanitized HTML, its
+	// images as data: URLs (core.SignatureShown), "" for none: the page
+	// shows it as is, read-only. A plain draft's is its text, escaped, for a
+	// white-space: pre-wrap block.
 	Quote string `json:"quote"`
 	// QuoteHTML is read-only sanitized HTML, with draft-scoped images as
-	// validated raster data URLs and links made inert. Quote is its text fallback.
+	// validated raster data URLs and links made inert. Quote is its text
+	// fallback, and all a plain draft has ("").
 	QuoteHTML     string `json:"quoteHtml,omitempty"`
 	SignatureHTML string `json:"signatureHtml"`
+	// Format is core.Draft.Format: "plain" edits the body as text.
+	Format string `json:"format"`
 	// Attachments are the draft's files, its images in the body not among
 	// them; Images are those images as data: URLs by Content-ID, for showing
 	// the Body's cid: sources (core.Service.DraftImageFiles).

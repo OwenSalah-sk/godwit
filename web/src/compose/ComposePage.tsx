@@ -1,4 +1,10 @@
-import { RiArrowRightSLine, RiAttachment2, RiImageLine, RiRefreshLine } from "@remixicon/react";
+import {
+  RiArrowRightSLine,
+  RiAttachment2,
+  RiFileTextLine,
+  RiImageLine,
+  RiRefreshLine,
+} from "@remixicon/react";
 import { cn } from "cn";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -34,6 +40,7 @@ import { AliasDialog, AliasPicker, type NewAlias } from "./AliasDialog";
 import { Attachments } from "./Attachments";
 import { ProgramBanner, WitBanner } from "./Banner";
 import { type CmdKSelection, Editor, type EditorHandle } from "./editor/Editor";
+import { PlainEditor } from "./editor/PlainEditor";
 import { IdleToolbar } from "./editor/Toolbar";
 import {
   aliasAccount,
@@ -407,6 +414,9 @@ function Compose({
   const cur = useRef(editOf(state));
   const [f, setF] = useState(cur.current);
   const [initial, setInitial] = useState({ body: state.body, n: 0 }); // n remounts the editor
+  // The draft's format: "plain" edits the body as text (PlainEditor), anything else as HTML.
+  const [format, setFormat] = useState(state.format);
+  const formatRef = useRef(state.format);
   const [fieldsKey, setFieldsKey] = useState(0); // remounts the fields
   const [sender, setSender] = useState(() => senderOf(state));
   const [accounts, setAccounts] = useState(() => senderAccounts(state.accounts, sender));
@@ -557,8 +567,13 @@ function Compose({
     const recipients = (e: ComposeEdit) => JSON.stringify([e.to, e.cc, e.bcc, e.replyTo]);
     if (recipients(l) !== recipients(cur.current)) fieldsRef.current?.replaced();
     cur.current = editOf(l);
+    // Another format is another editor: remounted on the body, which it reads at mount.
+    const reformat = (l.format === "plain") !== (formatRef.current === "plain");
+    formatRef.current = l.format;
     flushSync(() => {
       setF(cur.current);
+      setFormat(l.format);
+      if (reformat) setInitial((i) => ({ body: l.body, n: i.n + 1 }));
       setSignatures(l.signatures);
       adoptSender(l);
       setFromProgram(l.fromProgram);
@@ -569,7 +584,7 @@ function Compose({
       if ("images" in l) addImages(l.images);
       setSavedAt(fmt(new Date(l.updatedAt)));
     });
-    editorRef.current?.setValue(l.body);
+    if (!reformat) editorRef.current?.setValue(l.body);
     // biome-ignore lint/correctness/useHookAtTopLevel: the saver's method, not a hook
     saver.current?.useLatest(l.revision, cur.current);
   };
@@ -864,8 +879,10 @@ function Compose({
   };
   // Files dropped on the window are attached as the attach button's are, and only when it is enabled.
   // Image files dropped on the body go in it (#812), as a pasted one does; the rest are attached.
+  // A plain body shows no images, so there every file is attached.
   const dragging = useFileDrop(!locked && !witLocked, ({ paths, x, y }) => {
-    const onBody = !!document.elementFromPoint?.(x, y)?.closest("[data-body]");
+    const onBody =
+      format !== "plain" && !!document.elementFromPoint?.(x, y)?.closest("[data-body]");
     const images = onBody ? paths.filter((p) => IMAGE_PATH.test(p)) : [];
     const rest = paths.filter((p) => !images.includes(p));
     void (async () => {
@@ -935,6 +952,19 @@ function Compose({
   const undo = async () => {
     setApplied(false);
     await bodyOp(() => api.undo());
+  };
+  // Plain text or HTML: the draft is saved in the other format, its body turned into it (Go's
+  // core.Draft.Format), and adopted as stored.
+  const toggleFormat = async () => {
+    if (!sv || locked || witLocked) return;
+    const next = format === "plain" ? "html" : "plain";
+    setApplied(false);
+    try {
+      const r = await sv.run((rev) => api.setFormat(next, rev));
+      if (r && !r.conflict) take(r);
+    } catch (e) {
+      failure(e);
+    }
   };
   const closeCmdK = useCallback(() => setCmdk(null), []);
   const openCmdK = (sel: CmdKSelection) => {
@@ -1011,8 +1041,10 @@ function Compose({
         return;
       }
       cur.current = editOf(l);
+      formatRef.current = l.format;
       flushSync(() => {
         setF(cur.current);
+        setFormat(l.format);
         setInitial((i) => ({ body: l.body, n: i.n + 1 })); // remounts the editor
         setFieldsKey((k) => k + 1);
         setSavedAt(fmt(new Date(l.updatedAt)));
@@ -1053,6 +1085,26 @@ function Compose({
       <RiImageLine className="size-3.75" />
     </Button>
   );
+  const plain = format === "plain";
+  // The format switch, then attach: what every toolbar ends in.
+  const tools = (
+    <>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="size-7 rounded-md text-foreground/80 aria-pressed:bg-accent disabled:opacity-100"
+        aria-label={t("compose.format.plain")}
+        title={t("compose.format.plain")}
+        aria-pressed={plain}
+        disabled={locked || witLocked}
+        onClick={() => void toggleFormat()}
+      >
+        <RiFileTextLine className="size-3.75" />
+      </Button>
+      {!plain && insertImage}
+      {attach}
+    </>
+  );
   const title = f.subject.trim() || t("compose.new");
   const statusText =
     status === "saved" ? t("compose.status.saved", savedAt) : t(`compose.status.${status}`);
@@ -1066,7 +1118,10 @@ function Compose({
       {signature && (
         <div
           data-slot="signature-preview"
-          className="text-xs text-muted-foreground [&_a]:underline [&_img]:max-w-full"
+          className={cn(
+            "text-xs text-muted-foreground [&_a]:underline [&_img]:max-w-full",
+            plain && "whitespace-pre-wrap font-mono", // the escaped text it is sent as
+          )}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: Go sanitized it (SanitizeDraft) before inlining its images
           dangerouslySetInnerHTML={{ __html: signature }}
         />
@@ -1095,7 +1150,9 @@ function Compose({
                 srcDoc={`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><style>html{color-scheme:${quoteCanvas.scheme};color:${quoteCanvas.fg};background:${quoteCanvas.bg}}</style></head><body>${quoteHtml}</body></html>`}
               />
             ) : (
-              <div className="mt-2 whitespace-pre-wrap border-l-2 pl-3">{quote}</div>
+              <div className={cn("mt-2 whitespace-pre-wrap border-l-2 pl-3", plain && "font-mono")}>
+                {quote}
+              </div>
             ))}
         </div>
       )}
@@ -1282,47 +1339,60 @@ function Compose({
                   onMouseDown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     e.preventDefault();
-                    e.currentTarget.querySelector<HTMLElement>("[contenteditable=true]")?.focus();
+                    e.currentTarget
+                      .querySelector<HTMLElement>("[contenteditable=true], textarea")
+                      ?.focus();
                   }}
                 >
                   {writing && <Static html={streamed} label={t("compose.body")} caret />}
                   <div hidden={writing} className="contents">
-                    <Editor
-                      ref={editorRef}
-                      key={`${state.draftId}:${initial.n}`}
-                      initial={initial.body}
-                      readOnly={locked || witLocked || !showEditor}
-                      placeholder={wit && !state.wit.translateOnly ? t("wit.compose.empty") : ""}
-                      onChange={(body) => edit({ body })}
-                      onComposing={() => {}} // <main> tracks compositions, the fields' too
-                      t={t}
-                      onCmdK={
-                        wit && !locked && !witLocked && !state.wit.translateOnly
-                          ? openCmdK
-                          : undefined
-                      }
-                      toolbarSlot={showEditor ? toolbarSlot : null}
-                      attach={
-                        <>
-                          {insertImage}
-                          {attach}
-                        </>
-                      }
-                      images={images}
-                      onImageFiles={locked || witLocked ? undefined : (fs) => void onImageFiles(fs)}
-                      onFocusChange={(on) => void api.editing(on).catch(() => {})}
-                      popover={
-                        cmdk &&
-                        !locked &&
-                        !witLocked && (
-                          <CmdK
-                            onSubmit={(instruction) => void rewrite(cmdk, instruction)}
-                            onClose={closeCmdK}
-                            t={t}
-                          />
-                        )
-                      }
-                    />
+                    {plain ? (
+                      <PlainEditor
+                        ref={editorRef}
+                        key={`${state.draftId}:${initial.n}`}
+                        initial={initial.body}
+                        readOnly={locked || witLocked || !showEditor}
+                        placeholder={wit && !state.wit.translateOnly ? t("wit.compose.empty") : ""}
+                        onChange={(body) => edit({ body })}
+                        t={t}
+                        toolbarSlot={showEditor ? toolbarSlot : null}
+                        attach={tools}
+                      />
+                    ) : (
+                      <Editor
+                        ref={editorRef}
+                        key={`${state.draftId}:${initial.n}`}
+                        initial={initial.body}
+                        readOnly={locked || witLocked || !showEditor}
+                        placeholder={wit && !state.wit.translateOnly ? t("wit.compose.empty") : ""}
+                        onChange={(body) => edit({ body })}
+                        onComposing={() => {}} // <main> tracks compositions, the fields' too
+                        t={t}
+                        onCmdK={
+                          wit && !locked && !witLocked && !state.wit.translateOnly
+                            ? openCmdK
+                            : undefined
+                        }
+                        toolbarSlot={showEditor ? toolbarSlot : null}
+                        attach={tools}
+                        images={images}
+                        onImageFiles={
+                          locked || witLocked ? undefined : (fs) => void onImageFiles(fs)
+                        }
+                        onFocusChange={(on) => void api.editing(on).catch(() => {})}
+                        popover={
+                          cmdk &&
+                          !locked &&
+                          !witLocked && (
+                            <CmdK
+                              onSubmit={(instruction) => void rewrite(cmdk, instruction)}
+                              onClose={closeCmdK}
+                              t={t}
+                            />
+                          )
+                        }
+                      />
+                    )}
                   </div>
                   {!reviewing && tail /* the review shows it after its own text */}
                 </div>
@@ -1364,7 +1434,7 @@ function Compose({
             {/* The toolbar (rendered by the editor into the slot, or idle while none shows), then Send. */}
             <div data-bar className="mx-4 flex shrink-0 flex-wrap items-center gap-2 py-3">
               <div ref={setToolbarSlot} data-toolbar className="contents">
-                {!showEditor && <IdleToolbar t={t} attach={attach} />}
+                {!showEditor && <IdleToolbar t={t} attach={tools} />}
               </div>
               <SendBar
                 sending={sending}

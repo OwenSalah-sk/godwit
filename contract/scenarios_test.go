@@ -235,7 +235,7 @@ func TestSettings(t *testing.T) {
 			NotifyNewMail: false, NotifyPreview: false,
 			NotifyNewMailDisabledAccounts: map[int64]bool{2: true},
 			QuickReplies:                  true, SummaryMode: core.SummaryOpen, ThreadView: false,
-			DefaultModel: "svc/big", SmallModel: "svc/small", JudgeService: "judge", JudgeThreshold: 0.85, Translator: "plugin/dlx", LocalAPI: true, ExperimentalJMAP: true, ExperimentalEWS: true, ExperimentalPOP3: true, ExperimentalGmailAPI: true, SidebarWidth: 320, ListWidth: 400, SignatureDelimiter: true,
+			DefaultModel: "svc/big", SmallModel: "svc/small", JudgeService: "judge", JudgeThreshold: 0.85, Translator: "plugin/dlx", LocalAPI: true, ExperimentalJMAP: true, ExperimentalEWS: true, ExperimentalPOP3: true, ExperimentalGmailAPI: true, SidebarWidth: 320, ListWidth: 400, SignatureDelimiter: true, ComposeFormat: core.FormatPlain, ReplyInKind: true,
 			MaskCategories: core.MaskCategories{Names: core.MaskCategory{On: true, Action: core.MaskWarn}},
 			MaskWords:      []string{"Falcon"}, MaskWordsCase: true, MaskWordsWhole: true,
 			MaskRules: []mask.Rule{{Kind: "EMPLOYEE_ID", Regex: `E\d{6}`}}, MaskAllow: []string{"GitHub"}, RecognitionModel: true,

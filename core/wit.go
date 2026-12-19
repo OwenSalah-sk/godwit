@@ -936,12 +936,15 @@ func attachmentIDs(refs []draftAttachmentRef) []int64 {
 
 // draftArgs are create_draft's recorded arguments; prepared, they are the final ones.
 type draftArgs struct {
-	AccountID   int64                `json:"account_id"`
-	To          []string             `json:"to"`
-	Cc          []string             `json:"cc"`
-	Subject     string               `json:"subject"`
-	HTML        string               `json:"html"`
-	IdentityID  int64                `json:"identity_id,omitempty"` // set by prepareDraft, never the model's
+	AccountID  int64    `json:"account_id"`
+	To         []string `json:"to"`
+	Cc         []string `json:"cc"`
+	Subject    string   `json:"subject"`
+	HTML       string   `json:"html"`
+	IdentityID int64    `json:"identity_id,omitempty"` // set by prepareDraft, never the model's
+	// Format is the draft's, as NewDraft would choose it; set by prepareDraft
+	// whatever the model passed.
+	Format      string               `json:"format,omitempty"`
 	Attachments []draftAttachmentRef `json:"attachments,omitempty"` // resolved from attachment_ids by prepareDraft
 }
 
@@ -998,6 +1001,9 @@ func (s *Service) prepareDraft(ctx context.Context, _ Conversation, args json.Ra
 	in.IdentityID = d.IdentityID // the 发件身份 whose signature the body ends with
 	if in.HTML, err = s.sanitizeDraft(ctx, 0, mail.StripMarkers(ensureHTML(in.HTML))+d.HTML); err != nil {
 		return prepared{}, err
+	}
+	if in.Format = d.Format; in.Format == FormatPlain {
+		in.HTML = plainDraft(in.HTML)
 	}
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -1098,9 +1104,9 @@ func (s *Service) applyDraft(ctx context.Context, a Approval) ([]sqlite.Statemen
 	}
 	if len(in.Attachments) == 0 {
 		return []sqlite.Statement{{SQL: `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
-			updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', ` + draftIdentitySQL + `, ?, ?, ?, ?, 1)`,
+			updated_at, ai_approval_id, from_program, format) VALUES (?, 'new', ?, ?, '[]', ` + draftIdentitySQL + `, ?, ?, ?, ?, 1, ?)`,
 				Args: []any{in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
-					in.Subject, in.HTML, time.Now().Unix(), a.ID}}},
+					in.Subject, in.HTML, time.Now().Unix(), a.ID, cmp.Or(in.Format, FormatHTML)}}},
 			map[string]any{"created": true, "subject": in.Subject}, nil, nil
 	}
 	files, err := s.fetchDraftAttachments(ctx, attachmentIDs(in.Attachments))
@@ -1109,9 +1115,9 @@ func (s *Service) applyDraft(ctx context.Context, a Approval) ([]sqlite.Statemen
 	}
 	db := context.WithoutCancel(ctx)
 	res, err := s.db.Execute(db, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
-		updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1)`,
+		updated_at, ai_approval_id, from_program, format) VALUES (?, 'new', ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1, ?)`,
 		in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
-		in.Subject, in.HTML, time.Now().Unix(), a.ID)
+		in.Subject, in.HTML, time.Now().Unix(), a.ID, cmp.Or(in.Format, FormatHTML))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1523,6 +1529,7 @@ type replyForwardArgs struct {
 	Cc              []string `json:"cc"`
 	Subject         string   `json:"subject"`
 	HTML            string   `json:"html"`
+	Format          string   `json:"format,omitempty"` // the draft's, as NewDraft would choose it
 	IdentityID      int64    `json:"identity_id,omitempty"`
 	// Attachments is non-nil (even when empty, "attachments": []) for
 	// forward_mail proposals so Apply can distinguish an explicit empty
@@ -1577,7 +1584,11 @@ func (s *Service) prepareReplyMail(ctx context.Context, _ Conversation, raw json
 	if err != nil {
 		return prepared{}, err
 	}
+	if d.Format == FormatPlain {
+		sanitized = plainDraft(sanitized)
+	}
 	args := replyForwardArgs{
+		Format:          d.Format,
 		ID:              in.ID,
 		ReplyAll:        in.ReplyAll,
 		AccountID:       d.AccountID,
@@ -1653,7 +1664,11 @@ func (s *Service) prepareForwardMail(ctx context.Context, _ Conversation, raw js
 	if err != nil {
 		return prepared{}, err
 	}
+	if d.Format == FormatPlain {
+		sanitized = plainDraft(sanitized)
+	}
 	args := replyForwardArgs{
+		Format:          d.Format,
 		ID:              in.ID,
 		AccountID:       d.AccountID,
 		Mode:            "forward",
@@ -1698,9 +1713,9 @@ func (s *Service) applyReplyOrForwardDraft(ctx context.Context, a Approval) ([]s
 	}
 	db := context.WithoutCancel(ctx)
 	res, err := s.db.Execute(db, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
-		updated_at, ai_approval_id, from_program) VALUES (?, ?, ?, ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1)`,
+		updated_at, ai_approval_id, from_program, format) VALUES (?, ?, ?, ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1, ?)`,
 		in.AccountID, in.Mode, in.SourceMessageID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
-		in.Subject, in.HTML, time.Now().Unix(), a.ID)
+		in.Subject, in.HTML, time.Now().Unix(), a.ID, cmp.Or(in.Format, FormatHTML))
 	if err != nil {
 		return nil, nil, nil, err
 	}

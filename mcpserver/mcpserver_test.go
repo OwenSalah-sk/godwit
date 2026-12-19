@@ -764,6 +764,63 @@ func TestMCPSearchContacts(t *testing.T) {
 	assert.Equal(t, "no contacts found", none)
 }
 
+// A draft of an account whose default is plain text stays plain: its body
+// keeps the text as given, get_draft says so. format switches it, and a
+// create_draft may ask for either.
+func TestMCPPlainDrafts(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	alice := e.AddAccount(t, "alice@example.com")
+	plain := core.FormatPlain
+	_, err := e.Svc.UpdateAccount(ctx, alice.ID, core.AccountPatch{ComposeFormat: &plain})
+	require.NoError(t, err)
+	cs, _ := bridge(t, e)
+
+	body := "Hi Bob,\n  indented\n\n\nTwo blank lines above."
+	out := ok(t, cs, "create_draft", map[string]any{"to": []string{"bob@example.com"}, "subject": "Hi", "body": body})
+	assert.Contains(t, out, "· plain ·")
+	ds, err := e.Svc.ListDrafts(ctx, alice.ID)
+	require.NoError(t, err)
+	require.Len(t, ds, 1)
+	d := ds[0]
+	assert.Equal(t, core.FormatPlain, d.Format)
+	ed, _, _ := mail.SplitDraft(d.HTML)
+	assert.Equal(t, body, mail.PlainText(ed))
+
+	ok(t, cs, "update_draft", map[string]any{"draft_id": d.ID, "revision": d.Revision, "format": "html"})
+	d, err = e.Svc.GetDraft(ctx, d.ID)
+	require.NoError(t, err)
+	assert.Equal(t, core.FormatHTML, d.Format)
+
+	ok(t, cs, "create_draft", map[string]any{"to": []string{"bob@example.com"}, "subject": "Hi", "body": "b", "format": "html"})
+	ds, err = e.Svc.ListDrafts(ctx, alice.ID)
+	require.NoError(t, err)
+	formats := map[string]int{}
+	for _, d := range ds {
+		formats[d.Format]++
+	}
+	assert.Equal(t, map[string]int{core.FormatHTML: 2}, formats)
+
+	text, isErr := call(t, cs, "create_draft", map[string]any{"to": []string{"bob@example.com"}, "subject": "Hi", "body": "b", "format": "rtf"})
+	assert.True(t, isErr, text)
+
+	// A plain draft takes an image as an attached file: its body shows none.
+	ok(t, cs, "create_draft", map[string]any{"to": []string{"bob@example.com"}, "subject": "Pic", "body": "See the file", "format": "plain"})
+	ds, err = e.Svc.ListDrafts(ctx, alice.ID)
+	require.NoError(t, err)
+	d = ds[0]
+	require.Equal(t, core.FormatPlain, d.Format)
+	png := filepath.Join(t.TempDir(), "shot.png")
+	require.NoError(t, os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00\x3a\x7e\x9b\x55\x00\x00\x00\x0aIDATx\x9cc\x60\x00\x00\x00\x02\x00\x01\x48\xaf\xa4\x71\x00\x00\x00\x00IEND\xaeB\x60\x82"), 0o600))
+	out = ok(t, cs, "add_draft_image", map[string]any{"draft_id": d.ID, "revision": d.Revision, "path": png})
+	assert.Contains(t, out, "attached as a file")
+	d, err = e.Svc.GetDraft(ctx, d.ID)
+	require.NoError(t, err)
+	require.Len(t, d.Attachments, 1)
+	assert.Empty(t, d.Attachments[0].ContentID)
+	assert.Empty(t, mail.CIDs(d.HTML))
+}
+
 // create_draft's from picks the address the draft is sent as: the
 // account's own or one of its identities; another is refused before any
 // draft is made.
