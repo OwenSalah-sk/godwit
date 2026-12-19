@@ -55,6 +55,9 @@ type csIMAPServer struct {
 	listStatus          int
 	stores              int
 	omitBody, omitFlags uint32 // omit this UID once from the indicated FETCH
+	// zohoSearch answers a MODSEQ search that matches nothing as Zoho does,
+	// with two SPs: "* SEARCH  (MODSEQ n)".
+	zohoSearch bool
 }
 
 func startCSIMAPServer(t *testing.T, caps string, refuseStore bool, order []string, folders map[string]*csFolder) *csIMAPServer {
@@ -279,9 +282,12 @@ func (s *csIMAPServer) serve(c net.Conn) {
 				}
 				uids = append(uids, strconv.FormatUint(uint64(m.uid), 10))
 			}
+			zoho := s.zohoSearch && minModSeq > 0
 			s.mu.Unlock()
 			if len(uids) > 0 {
 				fmt.Fprintf(c, "* SEARCH %s\r\n", strings.Join(uids, " "))
+			} else if zoho {
+				fmt.Fprintf(c, "* SEARCH  (MODSEQ %d)\r\n", mf.modseq)
 			} else {
 				fmt.Fprintf(c, "* SEARCH\r\n")
 			}
@@ -877,4 +883,22 @@ func TestCondStoreNonPermanentFlagStoreReconciles(t *testing.T) {
 	state, _, _ = e.op(op4)
 	assert.Equal(t, "done", state)
 	assert.EqualValues(t, 0, store.Int(e.rows("SELECT snapshot_needed FROM folders WHERE id=?", e.folder("INBOX"))[0][0]))
+}
+
+// Zoho answers a UID SEARCH MODSEQ that matches nothing with two SPs before
+// the mod-sequence ("* SEARCH  (MODSEQ n)"); the folder must still sync
+// (godwit#1178).
+func TestCondStoreZohoEmptyModSeqSearch(t *testing.T) {
+	e, srv, f := condInbox(t, 0,
+		csMsg{uid: 1, msgID: "a@x", modseq: 4},
+		csMsg{uid: 3, msgID: "c@x", modseq: 5},
+	)
+	srv.mu.Lock()
+	srv.zohoSearch = true
+	f.modseq = 6
+	srv.mu.Unlock()
+
+	e.sync()
+	e.id("a@x")
+	e.id("c@x")
 }
