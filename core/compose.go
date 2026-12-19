@@ -326,27 +326,88 @@ func (s *Service) sourceMessage(ctx context.Context, accountID, id int64) (*mail
 		Text: store.BodyString(r[7]), HTML: store.BodyString(r[8]), ListID: store.Str(r[9])}, nil // ListID: the group it came through, for replyIdentity (ADR 0052)
 }
 
+type fetchedAttachment struct {
+	filename, contentType, path string
+}
+
 func (s *Service) copyAttachments(ctx context.Context, draftID, messageID int64) error {
-	rows, err := s.db.Query(ctx, "SELECT id FROM attachments WHERE message_id = ? AND inline = 0 ORDER BY id", messageID)
+	ids, err := s.messageAttachmentIDs(ctx, messageID)
 	if err != nil {
 		return err
 	}
+	return s.copyAttachmentIDs(ctx, draftID, ids)
+}
+
+func (s *Service) messageAttachmentIDs(ctx context.Context, messageID int64) ([]int64, error) {
+	rows, err := s.db.Query(ctx, "SELECT id FROM attachments WHERE message_id = ? AND inline = 0 ORDER BY id", messageID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]int64, 0, len(rows.Values))
+	for _, r := range rows.Values {
+		ids = append(ids, store.Int(r[0]))
+	}
+	return ids, nil
+}
+
+// fetchDraftAttachments downloads (if needed) each attachment id into the
+// local cache and checks attachLimit before any draft row is created. Files
+// stay on disk until addFetchedAttachments copies them one at a time.
+func (s *Service) fetchDraftAttachments(ctx context.Context, ids []int64) ([]fetchedAttachment, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
 	fetcher := s.newAttachmentFetcher(ctx)
 	defer fetcher.close()
-	for _, r := range rows.Values {
-		path, info, err := fetcher.get(store.Int(r[0]))
+	out := make([]fetchedAttachment, 0, len(ids))
+	for _, id := range ids {
+		path, info, err := fetcher.get(id)
+		if err != nil {
+			return nil, err
+		}
+		st, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if st.Size() > attachLimit {
+			return nil, ErrTooLarge
+		}
+		out = append(out, fetchedAttachment{filename: info.Filename, contentType: info.ContentType, path: path})
+	}
+	return out, nil
+}
+
+// addFetchedAttachments copies already-fetched attachments into draftID one
+// file at a time.
+func (s *Service) addFetchedAttachments(ctx context.Context, draftID int64, files []fetchedAttachment) error {
+	for _, f := range files {
+		file, err := os.Open(f.path)
 		if err != nil {
 			return err
 		}
-		data, err := os.ReadFile(path)
+		data, err := io.ReadAll(io.LimitReader(file, attachLimit+1))
+		file.Close()
 		if err != nil {
 			return err
 		}
-		if _, _, err := s.addAttachment(ctx, draftID, -1, info.Filename, info.ContentType, "", data); err != nil {
+		if int64(len(data)) > attachLimit {
+			return ErrTooLarge
+		}
+		if _, _, err := s.addAttachment(ctx, draftID, -1, f.filename, f.contentType, "", data); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyAttachmentIDs fetches each attachment id (downloading from the mail server
+// if not cached) and adds a copy to draftID.
+func (s *Service) copyAttachmentIDs(ctx context.Context, draftID int64, ids []int64) error {
+	files, err := s.fetchDraftAttachments(ctx, ids)
+	if err != nil {
+		return err
+	}
+	return s.addFetchedAttachments(ctx, draftID, files)
 }
 
 // SaveDraft inserts d (ID 0) or updates its addresses, subject and body. The

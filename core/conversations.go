@@ -506,6 +506,19 @@ func (s *Service) mailOf(ctx context.Context, job *runJob, n int) (int64, error)
 	return 0, fmt.Errorf("mail %d %w: use the id of a mail the tools returned", n, errMailNotFound)
 }
 
+// hasMailRef reports whether message msgID was shown to the model in job's
+// conversation (returned by a tool or quoted by the user).
+func (s *Service) hasMailRef(ctx context.Context, job *runJob, msgID int64) bool {
+	if job == nil || msgID <= 0 {
+		return false
+	}
+	job.refsMu.Lock()
+	defer job.refsMu.Unlock()
+	s.loadRefs(context.WithoutCancel(ctx), job)
+	_, ok := job.refs[msgID]
+	return ok
+}
+
 // contextCites numbers the mail an assist run's context shows (citeContext),
 // as its prompt names it, and saves what is not saved yet: all of it for a
 // run's start; for a resume, whose first drive saved the rest, only mail the

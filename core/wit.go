@@ -41,6 +41,10 @@ import (
 // set_reply_deadline sets or clears a conversation's 期限 (source wit), on this
 // device only: no egress, and never over a date the user set.
 // list_drafts and get_draft only read the user's drafts, which are local.
+// create_draft, reply_to_mail and forward_mail propose local drafts (never
+// sent by Wit) and may copy existing attachments (attachment_ids) only from
+// emails already returned in the conversation; attachments are shown on the
+// approval card and never auto-approved by a session grant.
 // edit_draft changes an existing draft's subject, To/Cc and editable body,
 // once the user approves the change at the draft's revision; it writes this
 // device only (drafts never leave it but by the user's send), keeps the
@@ -314,14 +318,20 @@ func (s *Service) registerAskTools() {
 		object(map[string]any{"name": stringProp}, "name"), s.useSkill)
 	read("read_skill_file", "Read a file of a skill, under references/ or assets/.",
 		object(map[string]any{"name": stringProp, "path": stringProp}, "name", "path"), s.readSkillFile)
+	attIDsProp := map[string]any{
+		"type":        "array",
+		"items":       intProp,
+		"description": "Optional attachment ids (from emails returned by tools in this conversation) to copy into the draft.",
+	}
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{Name: "create_draft",
-		Description: "Propose a new draft. The user approves it before it is saved, and sends it themselves. html is the body; the signature is added.",
+		Description: "Propose a new draft. The user approves it before it is saved, and sends it themselves. html is the body; the signature is added. Optional attachment_ids copies existing attachments from emails returned in this conversation.",
 		Schema: object(map[string]any{
-			"account_id": intProp,
-			"to":         listProp,
-			"cc":         listProp,
-			"subject":    stringProp,
-			"html":       map[string]any{"type": "string", "description": "Draft body as HTML (paragraphs in <p>, line breaks with <br>)."},
+			"account_id":     intProp,
+			"to":             listProp,
+			"cc":             listProp,
+			"subject":        stringProp,
+			"html":           map[string]any{"type": "string", "description": "Draft body as HTML (paragraphs in <p>, line breaks with <br>)."},
+			"attachment_ids": attIDsProp,
 		}, "to", "subject", "html")},
 		Write: true, Exec: &executor{Prepare: s.prepareDraft, Apply: s.applyDraft}})
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{Name: "set_reply_deadline",
@@ -365,14 +375,14 @@ func (s *Service) registerAskTools() {
 	// Compose & replies
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{
 		Name:        "reply_to_mail",
-		Description: "Propose a reply draft to an email. The user approves it before it is saved, and sends it themselves. id is the mail id to reply to. reply_all replies to all recipients if true. html is the reply body.",
-		Schema:      object(map[string]any{"id": intProp, "reply_all": map[string]any{"type": "boolean"}, "html": stringProp}, "id", "html"),
+		Description: "Propose a reply draft to an email. The user approves it before it is saved, and sends it themselves. id is the mail id to reply to. reply_all replies to all recipients if true. html is the reply body. Optional attachment_ids copies existing attachments from emails returned in this conversation.",
+		Schema:      object(map[string]any{"id": intProp, "reply_all": map[string]any{"type": "boolean"}, "html": stringProp, "attachment_ids": attIDsProp}, "id", "html"),
 	}, Write: true, Exec: &executor{Prepare: s.prepareReplyMail, Apply: s.applyReplyOrForwardDraft, Outside: true}})
 
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{
 		Name:        "forward_mail",
-		Description: "Propose forwarding an email to recipients. The user approves it before it is saved, and sends it themselves. id is the mail id to forward. to is the list of recipient email addresses. html is optional introductory text.",
-		Schema:      object(map[string]any{"id": intProp, "to": listProp, "cc": listProp, "html": stringProp}, "id", "to"),
+		Description: "Propose forwarding an email to recipients (preserving its non-inline attachments). The user approves it before it is saved, and sends it themselves. id is the mail id to forward. to is the list of recipient email addresses. html is optional introductory text. Optional attachment_ids copies additional attachments from emails returned in this conversation.",
+		Schema:      object(map[string]any{"id": intProp, "to": listProp, "cc": listProp, "html": stringProp, "attachment_ids": attIDsProp}, "id", "to"),
 	}, Write: true, Exec: &executor{Prepare: s.prepareForwardMail, Apply: s.applyReplyOrForwardDraft, Outside: true}})
 
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{
@@ -834,30 +844,134 @@ func (s *Service) readSkillFile(ctx context.Context, args json.RawMessage) (any,
 	return map[string]any{"path": in.Path, "content": string(b)}, nil
 }
 
-// draftArgs are create_draft's arguments; prepared, they are the final ones.
+// maxDraftAttachments caps how many existing email attachments one Wit draft
+// proposal may request via attachment_ids.
+const maxDraftAttachments = 20
+
+// draftAttachmentRef is an existing email attachment frozen at Prepare time so
+// the approval card displays the exact files and Apply copies those IDs.
+type draftAttachmentRef struct {
+	ID          int64  `json:"id"`
+	Filename    string `json:"filename"`
+	ContentType string `json:"content_type,omitempty"`
+	Size        int    `json:"size"`
+}
+
+// messageAttachments returns the non-inline attachments of messageID in ID order.
+func (s *Service) messageAttachments(ctx context.Context, messageID int64) ([]draftAttachmentRef, error) {
+	rows, err := s.db.Query(ctx, "SELECT id, filename, content_type, size FROM attachments WHERE message_id = ? AND inline = 0 ORDER BY id", messageID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]draftAttachmentRef, 0, len(rows.Values))
+	for _, r := range rows.Values {
+		out = append(out, draftAttachmentRef{
+			ID:          store.Int(r[0]),
+			Filename:    store.Str(r[1]),
+			ContentType: store.Str(r[2]),
+			Size:        int(store.Int(r[3])),
+		})
+	}
+	return out, nil
+}
+
+// prepareDraftAttachments validates model-requested attachment_ids against the
+// conversation's cited messages and access scope, deduplicating against base
+// (e.g. a forwarded message's own attachments).
+func (s *Service) prepareDraftAttachments(ctx context.Context, rawIDs []int64, base []draftAttachmentRef) ([]draftAttachmentRef, error) {
+	out := slices.Clone(base)
+	seen := make(map[int64]bool, len(base)+len(rawIDs))
+	for _, a := range base {
+		seen[a.ID] = true
+	}
+	extra := make([]int64, 0, len(rawIDs))
+	for _, id := range rawIDs {
+		if id <= 0 {
+			return nil, fmt.Errorf("invalid attachment id %d", id)
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		extra = append(extra, id)
+	}
+	if len(extra) > maxDraftAttachments {
+		return nil, fmt.Errorf("at most %d attachments per draft proposal", maxDraftAttachments)
+	}
+	job := runOf(ctx)
+	sc := s.accessScope(ctx)
+	for _, id := range extra {
+		rows, err := s.db.Query(ctx, `SELECT a.message_id, a.filename, a.content_type, a.size
+			FROM attachments a JOIN messages m ON m.id = a.message_id
+			WHERE a.id = ? AND `+sc.messages("m"), id)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows.Values) == 0 || !s.hasMailRef(ctx, job, store.Int(rows.Values[0][0])) {
+			return nil, fmt.Errorf("attachment %d not found: use an attachment id from a mail the tools returned", id)
+		}
+		r := rows.Values[0]
+		size := int(store.Int(r[3]))
+		if int64(size) > attachLimit {
+			return nil, fmt.Errorf("attachment %d: %w", id, ErrTooLarge)
+		}
+		out = append(out, draftAttachmentRef{
+			ID:          id,
+			Filename:    store.Str(r[1]),
+			ContentType: store.Str(r[2]),
+			Size:        size,
+		})
+	}
+	return out, nil
+}
+
+// attachmentIDs extracts the IDs of refs.
+func attachmentIDs(refs []draftAttachmentRef) []int64 {
+	ids := make([]int64, len(refs))
+	for i, r := range refs {
+		ids[i] = r.ID
+	}
+	return ids
+}
+
+// draftArgs are create_draft's recorded arguments; prepared, they are the final ones.
 type draftArgs struct {
-	AccountID  int64    `json:"account_id"`
-	To         []string `json:"to"`
-	Cc         []string `json:"cc"`
-	Subject    string   `json:"subject"`
-	HTML       string   `json:"html"`
-	IdentityID int64    `json:"identity_id,omitempty"` // set by prepareDraft, never the model's
+	AccountID   int64                `json:"account_id"`
+	To          []string             `json:"to"`
+	Cc          []string             `json:"cc"`
+	Subject     string               `json:"subject"`
+	HTML        string               `json:"html"`
+	IdentityID  int64                `json:"identity_id,omitempty"` // set by prepareDraft, never the model's
+	Attachments []draftAttachmentRef `json:"attachments,omitempty"` // resolved from attachment_ids by prepareDraft
 }
 
 // prepareDraft resolves the account (the default one if none is given),
-// checks the recipients and sanitizes the HTML. With ReplyLanguage "match",
-// the first call to recipients the user has mail from fails with the
-// subjects of their latest mail as language clues, and the model calls again.
+// checks the recipients and any requested attachment_ids, and sanitizes the HTML.
+// With ReplyLanguage "match", the first call to recipients the user has mail from
+// fails with the subjects of their latest mail as language clues, and the model calls again.
 func (s *Service) prepareDraft(ctx context.Context, _ Conversation, args json.RawMessage) (prepared, error) {
-	var in draftArgs
-	if err := json.Unmarshal(args, &in); err != nil {
+	var raw struct {
+		AccountID     int64    `json:"account_id"`
+		To            []string `json:"to"`
+		Cc            []string `json:"cc"`
+		Subject       string   `json:"subject"`
+		HTML          string   `json:"html"`
+		AttachmentIDs []int64  `json:"attachment_ids"`
+	}
+	if err := json.Unmarshal(args, &raw); err != nil {
 		return prepared{}, err
 	}
-	acc, err := s.draftAccount(ctx, in.AccountID)
+	acc, err := s.draftAccount(ctx, raw.AccountID)
 	if err != nil {
 		return prepared{}, err
 	}
-	in.AccountID = acc.ID
+	in := draftArgs{
+		AccountID: acc.ID,
+		To:        raw.To,
+		Cc:        raw.Cc,
+		Subject:   raw.Subject,
+		HTML:      raw.HTML,
+	}
 	if len(in.To) == 0 {
 		return prepared{}, errors.New("to needs at least one recipient")
 	}
@@ -865,6 +979,13 @@ func (s *Service) prepareDraft(ctx context.Context, _ Conversation, args json.Ra
 		if _, err := netmail.ParseAddress(a); err != nil {
 			return prepared{}, fmt.Errorf("invalid address %q", a)
 		}
+	}
+	if len(raw.AttachmentIDs) > 0 {
+		atts, err := s.prepareDraftAttachments(ctx, raw.AttachmentIDs, nil)
+		if err != nil {
+			return prepared{}, err
+		}
+		in.Attachments = atts
 	}
 	if err := s.languageClues(ctx, in); err != nil {
 		return prepared{}, err
@@ -966,16 +1087,40 @@ func (s *Service) mailWith(ctx context.Context, accountID int64, addr string, n 
 }
 
 // applyDraft inserts the approved snapshot as it is, linked to its approval.
-func (s *Service) applyDraft(_ context.Context, a Approval) ([]sqlite.Statement, any, any, error) {
+// Drafts with no attachments return a single SQL statement that commits
+// atomically with the approval's done state; drafts with attachments run
+// outside the ledger lock via decideDraftWithAttachments, fetching every file
+// before creating the draft row.
+func (s *Service) applyDraft(ctx context.Context, a Approval) ([]sqlite.Statement, any, any, error) {
 	var in draftArgs
 	if err := json.Unmarshal(a.Args, &in); err != nil {
 		return nil, nil, nil, err
 	}
-	return []sqlite.Statement{{SQL: `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
-		updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', ` + draftIdentitySQL + `, ?, ?, ?, ?, 1)`,
-			Args: []any{in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
-				in.Subject, in.HTML, time.Now().Unix(), a.ID}}},
-		map[string]any{"created": true, "subject": in.Subject}, nil, nil
+	if len(in.Attachments) == 0 {
+		return []sqlite.Statement{{SQL: `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
+			updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', ` + draftIdentitySQL + `, ?, ?, ?, ?, 1)`,
+				Args: []any{in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
+					in.Subject, in.HTML, time.Now().Unix(), a.ID}}},
+			map[string]any{"created": true, "subject": in.Subject}, nil, nil
+	}
+	files, err := s.fetchDraftAttachments(ctx, attachmentIDs(in.Attachments))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("could not copy the attachments: %w", err)
+	}
+	db := context.WithoutCancel(ctx)
+	res, err := s.db.Execute(db, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
+		updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1)`,
+		in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
+		in.Subject, in.HTML, time.Now().Unix(), a.ID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	draftID := res.LastInsertID
+	if err := s.addFetchedAttachments(db, draftID, files); err != nil {
+		// No half-made draft: the user could send it without its files.
+		return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(db, draftID))
+	}
+	return nil, map[string]any{"created": true, "draft_id": draftID, "subject": in.Subject, "attachments": len(files)}, nil, nil
 }
 
 type batchItem struct {
@@ -1379,6 +1524,10 @@ type replyForwardArgs struct {
 	Subject         string   `json:"subject"`
 	HTML            string   `json:"html"`
 	IdentityID      int64    `json:"identity_id,omitempty"`
+	// Attachments is non-nil (even when empty, "attachments": []) for
+	// forward_mail proposals so Apply can distinguish an explicit empty
+	// snapshot from a legacy approval recorded before snapshotting.
+	Attachments []draftAttachmentRef `json:"attachments"`
 }
 
 // draftIdentitySQL is an approved draft's identity_id and reply_to: the
@@ -1389,9 +1538,10 @@ const draftIdentitySQL = `(SELECT id FROM identities WHERE id = ? AND account_id
 
 func (s *Service) prepareReplyMail(ctx context.Context, _ Conversation, raw json.RawMessage) (prepared, error) {
 	var in struct {
-		ID       int    `json:"id"`
-		ReplyAll bool   `json:"reply_all"`
-		HTML     string `json:"html"`
+		ID            int     `json:"id"`
+		ReplyAll      bool    `json:"reply_all"`
+		HTML          string  `json:"html"`
+		AttachmentIDs []int64 `json:"attachment_ids"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return prepared{}, err
@@ -1408,6 +1558,12 @@ func (s *Service) prepareReplyMail(ctx context.Context, _ Conversation, raw json
 		return prepared{}, fmt.Errorf("mail %d %w", in.ID, errMailNotFound)
 	}
 	accID := store.Int(rows.Values[0][0])
+	var atts []draftAttachmentRef
+	if len(in.AttachmentIDs) > 0 {
+		if atts, err = s.prepareDraftAttachments(ctx, in.AttachmentIDs, nil); err != nil {
+			return prepared{}, err
+		}
+	}
 	mode := "reply"
 	if in.ReplyAll {
 		mode = "reply_all"
@@ -1432,6 +1588,7 @@ func (s *Service) prepareReplyMail(ctx context.Context, _ Conversation, raw json
 		Subject:         d.Subject,
 		HTML:            sanitized,
 		IdentityID:      d.IdentityID,
+		Attachments:     atts,
 	}
 	b, err := json.Marshal(args)
 	if err != nil {
@@ -1447,10 +1604,11 @@ func (s *Service) prepareReplyMail(ctx context.Context, _ Conversation, raw json
 
 func (s *Service) prepareForwardMail(ctx context.Context, _ Conversation, raw json.RawMessage) (prepared, error) {
 	var in struct {
-		ID   int      `json:"id"`
-		To   []string `json:"to"`
-		Cc   []string `json:"cc"`
-		HTML string   `json:"html"`
+		ID            int      `json:"id"`
+		To            []string `json:"to"`
+		Cc            []string `json:"cc"`
+		HTML          string   `json:"html"`
+		AttachmentIDs []int64  `json:"attachment_ids"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return prepared{}, err
@@ -1475,6 +1633,17 @@ func (s *Service) prepareForwardMail(ctx context.Context, _ Conversation, raw js
 		return prepared{}, fmt.Errorf("mail %d %w", in.ID, errMailNotFound)
 	}
 	accID := store.Int(rows.Values[0][0])
+	baseAtts, err := s.messageAttachments(ctx, msgID)
+	if err != nil {
+		return prepared{}, err
+	}
+	atts, err := s.prepareDraftAttachments(ctx, in.AttachmentIDs, baseAtts)
+	if err != nil {
+		return prepared{}, err
+	}
+	if atts == nil {
+		atts = []draftAttachmentRef{}
+	}
 	d, err := s.buildDraft(ctx, accID, "forward", msgID)
 	if err != nil {
 		return prepared{}, err
@@ -1494,6 +1663,7 @@ func (s *Service) prepareForwardMail(ctx context.Context, _ Conversation, raw js
 		Subject:         d.Subject,
 		HTML:            sanitized,
 		IdentityID:      d.IdentityID,
+		Attachments:     atts,
 	}
 	b, err := json.Marshal(args)
 	if err != nil {
@@ -1512,7 +1682,22 @@ func (s *Service) applyReplyOrForwardDraft(ctx context.Context, a Approval) ([]s
 	if err := json.Unmarshal(a.Args, &in); err != nil {
 		return nil, nil, nil, err
 	}
-	res, err := s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
+	var ids []int64
+	if len(in.Attachments) > 0 {
+		ids = attachmentIDs(in.Attachments)
+	} else if in.Mode == "forward" && in.SourceMessageID > 0 && in.Attachments == nil {
+		// Approvals recorded before attachments were snapshotted in Args.
+		var err error
+		if ids, err = s.messageAttachmentIDs(ctx, in.SourceMessageID); err != nil {
+			return nil, nil, nil, fmt.Errorf("could not copy the attachments: %w", err)
+		}
+	}
+	files, err := s.fetchDraftAttachments(ctx, ids)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("could not copy the attachments: %w", err)
+	}
+	db := context.WithoutCancel(ctx)
+	res, err := s.db.Execute(db, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
 		updated_at, ai_approval_id, from_program) VALUES (?, ?, ?, ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1)`,
 		in.AccountID, in.Mode, in.SourceMessageID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
 		in.Subject, in.HTML, time.Now().Unix(), a.ID)
@@ -1520,13 +1705,17 @@ func (s *Service) applyReplyOrForwardDraft(ctx context.Context, a Approval) ([]s
 		return nil, nil, nil, err
 	}
 	draftID := res.LastInsertID
-	if in.Mode == "forward" && in.SourceMessageID > 0 {
-		if err := s.copyAttachments(ctx, draftID, in.SourceMessageID); err != nil {
-			// No half-made forward: the user could send it without its files.
-			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(ctx, draftID))
+	if len(files) > 0 {
+		if err := s.addFetchedAttachments(db, draftID, files); err != nil {
+			// No half-made draft: the user could send it without its files.
+			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(db, draftID))
 		}
 	}
-	return nil, map[string]any{"created": true, "draft_id": draftID, "subject": in.Subject}, nil, nil
+	out := map[string]any{"created": true, "draft_id": draftID, "subject": in.Subject}
+	if len(files) > 0 {
+		out["attachments"] = len(files)
+	}
+	return nil, out, nil, nil
 }
 
 type deleteDraftArgs struct {

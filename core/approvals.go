@@ -99,7 +99,43 @@ type grantKey struct {
 }
 
 func sessionGrantable(a approvalRow) bool {
-	return slices.Contains(sessionTools, a.Tool) && a.source == gateway.SourceWit && len(a.Destinations) == 0
+	if !slices.Contains(sessionTools, a.Tool) || a.source != gateway.SourceWit || len(a.Destinations) != 0 {
+		return false
+	}
+	// A draft that copies attachments from other emails always asks the user
+	// explicitly so every filename is confirmed before copying.
+	return a.Tool != "create_draft" || !draftArgsHasAttachments(a.Args)
+}
+
+// draftAttachTimeout bounds fetching and copying email attachments for an
+// approved Wit draft outside the ledger lock; tests shorten it.
+var draftAttachTimeout = 2 * time.Minute
+
+func draftArgsHasAttachments(raw json.RawMessage) bool {
+	var in struct {
+		Attachments []json.RawMessage `json:"attachments"`
+	}
+	return json.Unmarshal(raw, &in) == nil && len(in.Attachments) > 0
+}
+
+// draftNeedsAttachmentCopy reports whether applying a draft approval may fetch
+// and copy attachments (so it runs via claimExternal outside runLedger.mu).
+func draftNeedsAttachmentCopy(tool string, raw json.RawMessage) bool {
+	switch tool {
+	case "create_draft", "reply_to_mail":
+		return draftArgsHasAttachments(raw)
+	case "forward_mail":
+		var in struct {
+			Attachments []json.RawMessage `json:"attachments"`
+		}
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return false
+		}
+		// Explicit non-empty snapshot, or legacy forward approval (Attachments == nil).
+		return in.Attachments == nil || len(in.Attachments) > 0
+	default:
+		return false
+	}
 }
 
 func (a approvalRow) grant() grantKey {
@@ -434,6 +470,9 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 			return err
 		}
 	}
+	if accept && draftNeedsAttachmentCopy(a.Tool, a.Args) {
+		return s.decideDraftWithAttachments(ctx, a, ex, args, resume, decision)
+	}
 	run := func(ctx context.Context) error {
 		start := time.Now()
 		if ex != nil && ex.Outside {
@@ -458,6 +497,49 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 		return s.ledger.executeLocked(ctx, id, a.RunID, run, resume)
 	}
 	return s.ledger.execute(ctx, id, a.RunID, run, resume)
+}
+
+// decideDraftWithAttachments claims a draft approval with attachments via
+// claimExternal so attachment downloads run outside runLedger.mu with a
+// cancellable, bounded context (never blocking other Wit runs or taking an
+// account lock under the ledger lock).
+func (s *Service) decideDraftWithAttachments(ctx context.Context, a approvalRow, ex *executor, args json.RawMessage, resume bool, decision string) error {
+	rctx, end, err := s.begin(context.Background(), 0) // Close cancels fetch and waits for its outcome
+	if err != nil {
+		return err
+	}
+	defer end()
+	done, err := s.ledger.claimExternal(ctx, a)
+	if err != nil {
+		return err
+	}
+	s.bus.Publish(events.Event{Type: events.ApprovalsChanged, ConversationID: a.ConversationID})
+
+	start := time.Now()
+	var edited any
+	if args != nil {
+		a.Args, edited = args, string(args)
+	}
+	fc, cancel := context.WithTimeout(rctx, draftAttachTimeout)
+	_, result, _, applyErr := ex.Apply(fc, a.Approval)
+	cancel()
+
+	db := context.WithoutCancel(rctx)
+	var finErr error
+	if applyErr != nil {
+		finErr = s.ledger.finish(db, a, "failed", s.clean(applyErr.Error()), nil, nil, "failed")
+	} else {
+		res, merr := json.Marshal(result)
+		if merr != nil {
+			applyErr = merr
+			finErr = s.ledger.finish(db, a, "failed", merr.Error(), nil, nil, "failed")
+		} else if err := s.ledger.finish(db, a, "done", string(res), edited, nil, decision); err != nil {
+			finErr = errors.Join(err, s.ledger.finish(db, a, "failed", msgUncertain, nil, nil, "uncertain"))
+		}
+	}
+	s.worked(db, a.RunID, start)
+	s.bus.Publish(events.Event{Type: events.ApprovalsChanged, ConversationID: a.ConversationID})
+	return errors.Join(applyErr, finErr, done(db, resume))
 }
 
 // editedDraftArgs is a draft proposal's recorded arguments with the user's

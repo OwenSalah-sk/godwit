@@ -317,6 +317,12 @@ func (f *attachmentFetcher) get(id int64) (string, AttachmentInfo, error) {
 	if err != nil {
 		return "", AttachmentInfo{}, err
 	}
+	if f.accountID != 0 && f.accountID != a.accountID {
+		if k := s.takeKept(f.accountID, f); k != nil {
+			k.release()
+		}
+		f.dialFails, f.dialErr = 0, nil
+	}
 	f.accountID = a.accountID
 	if k := s.takeKept(a.accountID, nil); k != nil && k.owner == f {
 		f.conn = k

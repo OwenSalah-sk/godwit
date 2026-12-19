@@ -3599,3 +3599,161 @@ test("editableText keeps paragraphs and leaves the quote and signature to core",
     ),
   ).toBe("Hi Bob,\n\nTuesday\nworks.");
 });
+
+describe("draft approval attachments", () => {
+  it("shows attached filenames and sizes on a pending reply card, including while editing, and count once saved", async () => {
+    const user = userEvent.setup();
+    const pending: Approval = {
+      id: 42,
+      run: 7,
+      callId: "c1",
+      tool: "reply_to_mail",
+      summary: "Reply to claims@laya.example: Re: Request for information",
+      state: "pending",
+      error: "",
+      destinations: [],
+      sessionAllow: false,
+      draft: 0,
+      draftEdit: false,
+      args: JSON.stringify({
+        to: ["claims@laya.example"],
+        subject: "Re: Request for information",
+        html: "<p>Attached are both documents.</p>",
+        attachments: [
+          { id: 10, filename: "vhi_cert.pdf", content_type: "application/pdf", size: 2048 },
+          { id: 11, filename: "irish_life.pdf", content_type: "application/pdf", size: 4096 },
+        ],
+      }),
+    };
+    const { unmount } = await setup({
+      history: hist({
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "",
+            reasoning: "",
+            quoted: [],
+            calls: [{ id: "c1", name: "reply_to_mail", args: pending.args }],
+            results: [],
+            citations: [],
+            runs: [7],
+            elapsed: 0,
+          },
+        ],
+        approvals: [pending],
+      }),
+    });
+    expect(screen.getByText("vhi_cert.pdf")).toBeInTheDocument();
+    expect(screen.getByText("irish_life.pdf")).toBeInTheDocument();
+    expect(screen.getByText("2 KB")).toBeInTheDocument();
+    expect(screen.getByText("4 KB")).toBeInTheDocument();
+
+    // Still visible while editing the draft on the card.
+    await user.click(screen.getByRole("button", { name: "编辑草稿" }));
+    expect(screen.getByText("vhi_cert.pdf")).toBeInTheDocument();
+    expect(screen.getByText("irish_life.pdf")).toBeInTheDocument();
+    unmount();
+
+    // Once approved and saved, the draft card notes the attachment count.
+    await setup({
+      history: hist({
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "Saved.",
+            reasoning: "",
+            quoted: [],
+            calls: [{ id: "c1", name: "reply_to_mail", args: pending.args }],
+            results: [],
+            citations: [],
+            runs: [7],
+            elapsed: 0,
+          },
+        ],
+        approvals: [{ ...pending, state: "done", draft: 99 }],
+      }),
+    });
+    expect(screen.getByText("草稿 · 还没发送 · 2 个附件")).toBeInTheDocument();
+  });
+
+  it("shows unnamed attachments with a content-type placeholder, hover title, and includes them in the saved count", async () => {
+    const pending: Approval = {
+      id: 43,
+      run: 8,
+      callId: "c2",
+      tool: "forward_mail",
+      summary: "Forward to claims@laya.example: Fwd: Documents",
+      state: "pending",
+      error: "",
+      destinations: [],
+      sessionAllow: false,
+      draft: 0,
+      draftEdit: false,
+      args: JSON.stringify({
+        to: ["claims@laya.example"],
+        subject: "Fwd: Documents",
+        html: "<p>FYI</p>",
+        attachments: [
+          {
+            id: 20,
+            filename: "very_long_certificate_2024_final.pdf",
+            content_type: "application/pdf",
+            size: 2048,
+          },
+          { id: 21, filename: "", content_type: "application/pdf", size: 1024 },
+        ],
+      }),
+    };
+    const { unmount } = await setup({
+      history: hist({
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "",
+            reasoning: "",
+            quoted: [],
+            calls: [{ id: "c2", name: "forward_mail", args: pending.args }],
+            results: [],
+            citations: [],
+            runs: [8],
+            elapsed: 0,
+          },
+        ],
+        approvals: [pending],
+      }),
+    });
+    const named = screen.getByText("very_long_certificate_2024_final.pdf");
+    expect(named.closest("[title]")).toHaveAttribute(
+      "title",
+      "very_long_certificate_2024_final.pdf",
+    );
+    const unnamed = screen.getByText("附件 (application/pdf)");
+    expect(unnamed.closest("[title]")).toHaveAttribute("title", "附件 (application/pdf)");
+    expect(screen.getByText("1 KB")).toBeInTheDocument();
+    unmount();
+
+    await setup({
+      history: hist({
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "Saved.",
+            reasoning: "",
+            quoted: [],
+            calls: [{ id: "c2", name: "forward_mail", args: pending.args }],
+            results: [],
+            citations: [],
+            runs: [8],
+            elapsed: 0,
+          },
+        ],
+        approvals: [{ ...pending, state: "done", draft: 100 }],
+      }),
+    });
+    expect(screen.getByText("草稿 · 还没发送 · 2 个附件")).toBeInTheDocument();
+  });
+});

@@ -5,6 +5,7 @@ import {
   RiArrowDownSLine,
   RiArrowRightLine,
   RiArrowUpLine,
+  RiAttachment2,
   RiBox3Line,
   RiBrainLine,
   RiCheckboxCircleLine,
@@ -103,6 +104,7 @@ import {
 } from "@/components/ui/trace";
 import { WitCheckbox } from "@/components/wit-checkbox";
 import { type PopupMenu, separator, WitMenu } from "@/components/wit-menu";
+import { byteSize } from "@/compose/size";
 import type {
   Approval,
   Citation,
@@ -493,6 +495,29 @@ function BatchApprovalCard({
   );
 }
 
+type DraftAttachmentRef = { id?: number; filename: string; contentType: string; size: number };
+
+function draftAttachmentsOf(args: Record<string, unknown>): DraftAttachmentRef[] {
+  if (!Array.isArray(args.attachments)) return [];
+  const out: DraftAttachmentRef[] = [];
+  for (const item of args.attachments) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "number" ? rec.id : undefined;
+    const filename = typeof rec.filename === "string" ? rec.filename.trim() : "";
+    const contentType = typeof rec.content_type === "string" ? rec.content_type.trim() : "";
+    const size = typeof rec.size === "number" && rec.size > 0 ? rec.size : 0;
+    if (id === undefined && !filename && !contentType && size === 0) continue;
+    out.push({ id, filename, contentType, size });
+  }
+  return out;
+}
+
+function draftAttachmentLabel(att: DraftAttachmentRef, t: T): string {
+  if (att.filename) return att.filename;
+  return att.contentType ? `${t("mail.attachment")} (${att.contentType})` : t("mail.attachment");
+}
+
 /**
  * A draft's editable part as plain text, paragraphs a blank line apart. The quote and signature are
  * left out: core keeps the recorded ones when the edit is allowed.
@@ -539,6 +564,7 @@ function ToolCard({
 
   const isDraftTool =
     a.tool === "create_draft" || a.tool === "reply_to_mail" || a.tool === "forward_mail";
+  const attachments = isDraftTool ? draftAttachmentsOf(args) : [];
   const [editing, setEditing] = useState(false);
   const [editSubject, setEditSubject] = useState(
     typeof args.subject === "string" ? args.subject : "",
@@ -702,6 +728,30 @@ function ToolCard({
               body && <p className="line-clamp-3 text-muted-foreground">{body}</p>
             )}
           </>
+        )}
+        {attachments.length > 0 && (
+          <div className="flex items-start gap-3.5">
+            <span className="shrink-0 text-muted-foreground">{t("mail.attachment")}</span>
+            <span className="flex min-w-0 flex-wrap gap-1.5">
+              {attachments.map((att, i) => {
+                const displayName = draftAttachmentLabel(att, t);
+                return (
+                  <Badge
+                    key={att.id ?? `${displayName}-${i}`}
+                    tone="outline"
+                    className="max-w-full"
+                    title={displayName}
+                  >
+                    <RiAttachment2 className="size-3 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{displayName}</span>
+                    {att.size > 0 && (
+                      <span className="shrink-0 text-muted-foreground">{byteSize(att.size)}</span>
+                    )}
+                  </Badge>
+                );
+              })}
+            </span>
+          </div>
         )}
         {a.destinations.length > 0 && (
           <div className="flex items-start gap-3.5">
@@ -935,10 +985,14 @@ function Settled({ a, onDraft, t }: { a: Approval; onDraft?(id: number): Promise
         ? [RiErrorWarningLine, "wit.approval.failed", "text-destructive"]
         : [RiCloseCircleLine, "wit.approval.rejected", "text-muted-foreground"];
   let subject = "";
+  let attachments: DraftAttachmentRef[] = [];
   try {
     const v = JSON.parse(a.args || "{}");
-    if (typeof v?.subject === "string") subject = v.subject;
-    else if (typeof v?.old_subject === "string") subject = v.old_subject; // an edit that kept it
+    if (v && typeof v === "object") {
+      if (typeof v.subject === "string") subject = v.subject;
+      else if (typeof v.old_subject === "string") subject = v.old_subject; // an edit that kept it
+      attachments = draftAttachmentsOf(v as Record<string, unknown>);
+    }
   } catch {
     // not JSON: no subject to show
   }
@@ -962,7 +1016,11 @@ function Settled({ a, onDraft, t }: { a: Approval; onDraft?(id: number): Promise
             </span>
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate font-medium">{subject || t("mail.no_subject")}</span>
-              <span className="text-muted-foreground text-xs">{t("wit.draft.saved")}</span>
+              <span className="text-muted-foreground text-xs">
+                {attachments.length > 0
+                  ? `${t("wit.draft.saved")} · ${t("reader.attachments.count", attachments.length)}`
+                  : t("wit.draft.saved")}
+              </span>
             </span>
             {onDraft && (
               <Button

@@ -151,6 +151,8 @@ func TestEditDraftRefused(t *testing.T) {
 func TestListAndGetDraft(t *testing.T) {
 	e := newAssistEnv(t)
 	d := e.replyDraft(t, "<p>Draft text</p>")
+	_, _, err := e.s.addAttachment(t.Context(), d.ID, -1, "policy.pdf", "application/pdf", "", []byte("pdf-bytes"))
+	require.NoError(t, err)
 	e.srv.Script(testllm.Turn{Calls: []testllm.Call{{ID: "l", Name: "list_drafts"}, {ID: "g", Name: "get_draft", Args: fmt.Sprintf(`{"draft_id":%d}`, d.ID)}}},
 		testllm.Turn{Text: []string{"ok"}})
 	e.ask(t, e.askConv(t).ID, "what drafts do I have")
@@ -158,6 +160,9 @@ func TestListAndGetDraft(t *testing.T) {
 	list := callOutput(t, reqs[len(reqs)-1], "l")
 	assert.Contains(t, list, fmt.Sprintf(`"draft_id":%d`, d.ID))
 	got := callOutput(t, reqs[len(reqs)-1], "g")
+	assert.Contains(t, got, "policy.pdf")
+	assert.Contains(t, got, "application/pdf")
+	assert.Contains(t, got, fmt.Sprintf("draft:%d:attachment_type", d.ID), "an attachment's content_type is untrusted")
 	assert.Contains(t, got, "Draft text")
 	assert.Contains(t, got, fmt.Sprintf("draft:%d:to", d.ID), "a reply's recipients are the sender's headers: untrusted")
 	_, quote, _ := mail.SplitDraft(d.HTML)

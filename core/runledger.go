@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -59,6 +60,8 @@ type runHost interface {
 	resume(runID int64) error
 	// approvalsChanged says conversation convID's approvals changed.
 	approvalsChanged(convID int64)
+	// draftDir is the on-disk attachment directory for draft id.
+	draftDir(id int64) string
 }
 
 // The runs.state sets a transition leaves.
@@ -504,11 +507,29 @@ func (l *runLedger) recover(ctx context.Context) error {
 	}
 	stmts := []sqlite.Statement{{SQL: `UPDATE approvals SET state = 'failed', result = CASE exec_mode WHEN 'external' THEN ? ELSE ? END,
 		updated_at = ? WHERE state = 'executing'`, Args: []any{msgUncertain, msgQuit, time.Now().Unix()}}}
+	var cutDrafts []int64
 	for _, a := range cut {
 		stmts = append(stmts, l.host.auditRow(a, "uncertain"))
+		if a.Tool == "create_draft" || a.Tool == "reply_to_mail" || a.Tool == "forward_mail" {
+			// A draft created by a cut-off approval may be missing some or all
+			// of its attachments; drop it so the user cannot send a half-made draft.
+			dr, err := l.db.Query(ctx, "SELECT id FROM drafts WHERE ai_approval_id = ?", a.ID)
+			if err != nil {
+				return err
+			}
+			for _, r := range dr.Values {
+				cutDrafts = append(cutDrafts, store.Int(r[0]))
+			}
+			stmts = append(stmts, sqlite.Statement{SQL: "DELETE FROM drafts WHERE ai_approval_id = ?", Args: []any{a.ID}})
+		}
 	}
 	if err := l.exec(ctx, stmts...); err != nil {
 		return err
+	}
+	for _, draftID := range cutDrafts {
+		if err := os.RemoveAll(l.host.draftDir(draftID)); err != nil {
+			slog.Default().Warn("could not remove a cut-off draft's files", "draft", draftID, "err", err)
+		}
 	}
 	rows, err := l.db.Query(ctx, "SELECT id, state FROM runs WHERE state IN ("+notOver+") ORDER BY id")
 	if err != nil {

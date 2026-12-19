@@ -30,7 +30,7 @@ func (s *Service) registerDraftTools() {
 		Schema: object(map[string]any{"account_id": intProp}),
 		Run:    s.listDraftsTool}})
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{Name: "get_draft",
-		Description: "Read a draft by its draft_id: recipients, subject and the editable part of its body as HTML " +
+		Description: "Read a draft by its draft_id: recipients, subject, attachments (names and sizes), and the editable part of its body as HTML " +
 			"(the quoted email and the signature are not shown, and edit_draft keeps them).",
 		Schema: object(map[string]any{"draft_id": intProp}, "draft_id"),
 		Run:    s.getDraftTool}})
@@ -156,10 +156,18 @@ func (s *Service) getDraftTool(ctx context.Context, args json.RawMessage) (any, 
 		return nil, err
 	}
 	editable, _, _ := mail.SplitDraft(d.HTML)
+	atts := make([]map[string]any, 0, len(d.Attachments))
+	for _, a := range d.Attachments {
+		atts = append(atts, map[string]any{
+			"filename":     untrustedDraft(d.ID, "attachment", a.Filename),
+			"content_type": untrustedDraft(d.ID, "attachment_type", a.ContentType),
+			"size":         a.Size,
+		})
+	}
 	return map[string]any{"draft_id": d.ID, "account_id": d.AccountID, "mode": d.Mode,
 		"to": untrustedList(d.ID, "to", d.To), "cc": untrustedList(d.ID, "cc", d.Cc),
 		"subject": untrustedDraft(d.ID, "subject", d.Subject), "html": untrustedDraft(d.ID, "body", editable),
-		"queued_to_send": queued}, nil
+		"attachments": atts, "queued_to_send": queued}, nil
 }
 
 // editDraftArgs are edit_draft's recorded arguments: each field that changes,
