@@ -46,8 +46,8 @@ func (d trayDirty) reads() bool { return d.settings || d.codes || d.all || len(d
 // flags, their folders, the deletes waiting and the server copies of
 // drafts (folderUnread in core), and every writer of those names its
 // account in its messages.changed. A messages.changed that names no
-// account comes from writes the count does not read: the security scan
-// and the user's classification (security status), reply deadlines and a
+// account comes from writes the count does not read: a security rescan
+// request and the user's classification (security status), reply deadlines and a
 // saved view's marks (thread ids only). It reads nothing. Where the bus
 // dropped events it sends events.Dropped, which reads everything again.
 //

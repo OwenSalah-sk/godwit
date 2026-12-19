@@ -1699,7 +1699,7 @@ func TestBackendTrayCoalescesReads(t *testing.T) {
 
 	post(func() { tray.lastFull = load.Now() }) // no full read due in this step: the steps advance load
 	// New mail reads the codes and its account's count; an event naming no
-	// account (the security scan) reads nothing.
+	// account (a security rescan request) reads nothing.
 	env.Deliver(t, b.ID, "INBOX", coretest.Msg("z@example.com", b.Email, "three", "3"))
 	tray.HandleEvent(events.Event{Type: events.MessageReceived, AccountID: b.ID})
 	tray.HandleEvent(events.Event{Type: events.MessagesChanged})

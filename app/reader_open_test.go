@@ -309,6 +309,13 @@ func TestReaderPrefetchedNextPaintsWithoutCall(t *testing.T) {
 	h.until("both neighbours prefetched", func() bool {
 		return len(r.pre.opens) == 2 && r.pre.opens[behind] != nil && r.pre.opens[behind].ot != nil && r.pre.opens[ahead].ot != nil
 	})
+	// A security verdict names just the message, not its thread.
+	pf := r.pre.opens[ahead]
+	r.prefetchEvent(events.Event{Type: events.MessagesChanged, AccountID: accs[0].ID, MessageIDs: []int64{pf.ot.MessageID}})
+	if r.pre.opens[ahead] != nil || r.pre.opens[behind] == nil {
+		t.Fatalf("an event on one message left %v", r.pre.opens)
+	}
+	r.pre.opens[ahead] = pf
 	r.prefetchEvent(events.Event{Type: events.MessagesChanged, ThreadIDs: []int64{ahead[0]}})
 	if r.pre.opens[ahead] != nil || r.pre.opens[behind] == nil {
 		t.Fatalf("an event on one thread left %v", r.pre.opens)

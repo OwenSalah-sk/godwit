@@ -151,7 +151,7 @@ func (s *Service) scanSecurityBatch(ctx context.Context) (int, error) {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
-		id := store.Int(r[0])
+		id, accountID := store.Int(r[0]), store.Int(r[5])
 		// A stopped run must not continue invoking the model for the rest of a
 		// previously fetched batch. An already executing call may still finish.
 		queued, err := s.db.Query(ctx, "SELECT 1 FROM messages WHERE id=? AND security_scanned_at=0", id)
@@ -179,7 +179,7 @@ func (s *Service) scanSecurityBatch(ctx context.Context) (int, error) {
 		// own unless a list sent it through their address (fromSelf), from
 		// any of the account's addresses, its 发件身份 included.
 		if store.Int(r[7]) != 0 {
-			isOwnEmail, _ = fromSelf(sets[store.Int(r[5])], fromAddr, store.Str(r[4]), store.Str(r[6]))
+			isOwnEmail, _ = fromSelf(sets[accountID], fromAddr, store.Str(r[4]), store.Str(r[6]))
 		}
 
 		// Step 1: Native evaluation (Header, SPF/DKIM/DMARC, Spoofing, Freemail)
@@ -271,7 +271,7 @@ func (s *Service) scanSecurityBatch(ctx context.Context) (int, error) {
 		if res[1].Changes > 0 {
 			completed++
 			s.notifyHooks()
-			s.bus.Publish(events.Event{Type: events.MessagesChanged})
+			s.bus.Publish(events.Event{Type: events.MessagesChanged, AccountID: accountID, MessageIDs: []int64{id}})
 		}
 	}
 	return completed, scanErr

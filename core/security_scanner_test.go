@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/godwit-email/godwit/core/ai"
+	"github.com/godwit-email/godwit/core/events"
 	gomail "github.com/godwit-email/godwit/core/mail"
 	"github.com/godwit-email/godwit/core/store"
 	"github.com/stretchr/testify/require"
@@ -55,9 +56,12 @@ func TestSecurityRescanAndBatch(t *testing.T) {
 	require.Equal(t, 0, p)
 
 	// Trigger Rescan for all messages
+	ch, unsub := s.Subscribe()
+	defer unsub()
 	queued, err := s.RescanSecurity(ctx, 0, true)
 	require.NoError(t, err)
 	require.Equal(t, 3, queued)
+	require.Equal(t, []events.Event{{Type: events.MessagesChanged}}, ofType(collect(ch), events.MessagesChanged))
 
 	p, err = s.PendingSecurity(ctx)
 	require.NoError(t, err)
@@ -73,6 +77,11 @@ func TestSecurityRescanAndBatch(t *testing.T) {
 	n, err := s.scanSecurityBatch(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 3, n)
+	require.ElementsMatch(t, []events.Event{
+		{Type: events.MessagesChanged, AccountID: 1, MessageIDs: []int64{id1}},
+		{Type: events.MessagesChanged, AccountID: 1, MessageIDs: []int64{id2}},
+		{Type: events.MessagesChanged, AccountID: 1, MessageIDs: []int64{id3}},
+	}, ofType(collect(ch), events.MessagesChanged))
 
 	p, err = s.PendingSecurity(ctx)
 	require.NoError(t, err)
