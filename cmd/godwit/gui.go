@@ -373,6 +373,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 						uiLang = st.UILanguage
 						// Before the window opens: its material and controls follow this, not the system's.
 						mygo.Theme.SetSource(mygo.ThemeSource(st.Theme))
+						syncUpdateChecks(st.UpdateChecks)
 					}
 					setLanguage := func(tag string) {
 						if os.Getenv("MYGO_LOCALE") == "" {

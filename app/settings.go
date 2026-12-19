@@ -240,7 +240,10 @@ func (p *settingsPage) refresh(hints []events.Event) {
 		}
 		if hints == nil { // opened: the directory may have changed since
 			p.ext.onDirectory = false // 插件 is its way back
-			p.ext.refreshRegistry()
+			// off in 网络隐私, only the directory's 立即更新 fetches it
+			if a.settings.PluginRegistry {
+				p.ext.refreshRegistry()
+			}
 		}
 	case sec == "about" && hints == nil:
 		a.readLatest()
@@ -596,7 +599,8 @@ func settingPick[T comparable](label string, sel *T, opts []kit.Option[T], chang
 
 // privacyView is a page of 隐私与安全: masking with its log (the keychain's
 // state stands by its title), the sender security checks, remote images with
-// the senders trusted to load them, or the blocked senders.
+// the senders trusted to load them, the forwarding services, 网络隐私's
+// connections, or the blocked senders.
 func (p *settingsPage) privacyView(sec string) {
 	switch sec {
 	case "masking":
@@ -607,6 +611,8 @@ func (p *settingsPage) privacyView(sec string) {
 		pageHeading(pageName(sec), i18n.T("settings.remote_images.page.sub"))
 	case "simplelogin":
 		pageHeading(pageName(sec), i18n.T("settings.simplelogin.sub"))
+	case "network":
+		pageHeading(pageName(sec), i18n.T("settings.network.sub"))
 	default:
 		pageHeading(pageName(sec), i18n.T("settings.blocked.sub"))
 	}
@@ -622,6 +628,8 @@ func (p *settingsPage) privacyView(sec string) {
 	case "simplelogin":
 		p.simpleLoginView()
 		p.appleRelayView() // Apple's private relay (ADR 0058): the other forwarding service
+	case "network":
+		p.networkView()
 	default:
 		p.blockedView()
 	}

@@ -33,6 +33,14 @@ func (e *extView) directoryView() {
 				})
 				kit.Button(i18n.T("common.retry"), kit.ButtonOpts{Size: kit.SizeSm, Variant: kit.Outline}).OnClick(live.H(e.refreshRegistry))
 			})
+		case len(e.reg.Entries) == 0 && !e.a.settings.PluginRegistry: // never fetched: 网络隐私 keeps it from fetching by itself
+			kit.Block(ui.Row(), kit.ToneCard).Style(style.Width(style.Fill)).Style(style.Gap(th.Space(6))).Style(style.Padding(th.Space(3), th.Space(4))).Style(style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Shrink(1), style.Gap(th.Space(0.5))).Children(func() {
+					kit.Text(i18n.T("settings.ext.directory.paused"), t.Text.Sm).Style(style.FontWeight(500))
+					kit.Text(i18n.T("settings.ext.directory.paused.hint"), t.Text.Xs).Style(style.TextColor(t.Muted))
+				})
+				kit.Button(i18n.T("settings.ext.directory.update"), kit.ButtonOpts{Size: kit.SizeSm, Variant: kit.Outline}).OnClick(live.H(e.refreshRegistry))
+			})
 		case len(e.reg.Entries) == 0:
 			ui.Text(i18n.T("settings.ext.registry.empty")).Style(style.TextColor(t.Muted))
 		default:
@@ -50,10 +58,16 @@ func (e *extView) directoryView() {
 			})
 		}
 		foot := i18n.T("settings.ext.no_send")
-		if e.reg.Stale != "" && len(e.reg.Entries) > 0 {
+		switch {
+		case e.reg.Stale != "" && len(e.reg.Entries) > 0:
 			foot = i18n.T("settings.ext.registry.stale") + " " + foot
+		case !e.a.settings.PluginRegistry && len(e.reg.Entries) > 0:
+			foot = i18n.T("settings.ext.registry.paused") + " " + foot
 		}
 		kit.Text(foot, t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.PaddingX(th.Space(4)))
+		if !e.a.settings.PluginRegistry && len(e.reg.Entries) > 0 {
+			kit.Button(i18n.T("settings.ext.directory.update"), kit.ButtonOpts{Size: kit.SizeSm, Variant: kit.Outline}).Style(style.AlignSelf(style.Start)).Style(style.Margin(0, 0, 0, th.Space(4))).OnClick(live.H(e.refreshRegistry))
+		}
 	})
 	live.Show(func() bool { return e.detail != "" }, e.installDialog)
 }

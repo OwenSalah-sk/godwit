@@ -584,6 +584,15 @@ func (p *platform) LatestVersion(ctx context.Context) (string, error) {
 	return u.Version, nil
 }
 
+// syncUpdateChecks makes the updater's automatic checks (its updater.json)
+// follow Settings.UpdateChecks, at start and on every change: the setting
+// is the one place they are chosen. The Store's package has no updater.
+func syncUpdateChecks(on bool) {
+	if !packaged() && updater.AutomaticChecks() != on {
+		updater.SetAutomaticChecks(on)
+	}
+}
+
 func (p *platform) UpdatesInstallThemselves() bool {
 	return !packaged() && updater.AutomaticDownloads() // the Store's package: the Store's page installs it
 }
@@ -632,6 +641,7 @@ func (p *platform) SettingsChanged(st core.Settings) {
 	if err := webui.ThemeChanged.Broadcast(webui.ThemeOf(st)); err != nil {
 		log.Printf("theme to the pages: %v", err)
 	}
+	syncUpdateChecks(st.UpdateChecks)
 	if p.reader != nil {
 		p.reader.SettingsChanged(st)
 	}
