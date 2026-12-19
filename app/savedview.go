@@ -134,11 +134,12 @@ func (p *mailPage) viewsKnownCounts() map[string]int {
 	return out
 }
 
-// viewMore loads the next page of group, unless a page is loading already.
-func (p *mailPage) viewMore(group string) {
+// viewMore loads the next page of group, unless a page is loading already, and
+// reports whether it started a read.
+func (p *mailPage) viewMore(group string) bool {
 	i := slices.IndexFunc(p.viewGroups, func(g viewGroupState) bool { return g.id == group })
 	if i < 0 || p.viewGroups[i].cursor == "" || p.list.loading || p.stalled {
-		return
+		return false
 	}
 	a := p.a
 	id, cursor := p.savedViewID(), p.viewGroups[i].cursor
@@ -172,10 +173,12 @@ func (p *mailPage) viewMore(group string) {
 			p.viewGroups[j].cursor = page.NextCursor
 		}
 	})
+	return true
 }
 
-// viewLoadVisible loads more of a group whose last loaded row is in or near view.
-func (p *mailPage) viewLoadVisible(rows []mailItem, es []listEntry, first, last int) {
+// viewLoadVisible loads more of a group whose last loaded row is in or near
+// view, reporting whether it started a read.
+func (p *mailPage) viewLoadVisible(rows []mailItem, es []listEntry, first, last int) bool {
 	for i := max(first, 0); i <= min(last+5, len(es)-1); i++ {
 		if es[i].head != "" {
 			continue
@@ -186,10 +189,10 @@ func (p *mailPage) viewLoadVisible(rows []mailItem, es []listEntry, first, last 
 			continue
 		}
 		if j := slices.IndexFunc(p.viewGroups, func(s viewGroupState) bool { return s.id == g }); j >= 0 && p.viewGroups[j].cursor != "" {
-			p.viewMore(g)
-			return
+			return p.viewMore(g)
 		}
 	}
+	return false
 }
 
 // viewEntries are the list's lines of a view with groups: each group under

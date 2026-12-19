@@ -37,7 +37,7 @@ func (p *mailPage) draftsView() {
 		return title
 	}
 	kit.Text(live.F(title), t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Padding(th.Space(3), th.Space(4), th.Space(2), th.Space(4)))
-	drafts := live.F(func() []core.Draft { return p.drafts })
+	drafts := ui.NewMemoFunc(live.F(func() []core.Draft { return slices.Clone(p.drafts) }), sameKeys(func(d core.Draft) int64 { return d.ID }))
 	kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
 		// made anew as the draft or what is worked out of it changes
 		live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {

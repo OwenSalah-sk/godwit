@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
@@ -254,4 +255,129 @@ func TestEditorsKeepScroll(t *testing.T) {
 		h.see("其他邮箱")
 		h.wantScrollKept(ui.Point{X: 800, Y: 150}, 100, "其他邮箱", change{"a Bump", live.Bump})
 	})
+}
+
+// Scrolling a folder all the way to the bottom and turning a discrete mouse
+// wheel back up moves the list up without triggering no-op live.Bump() calls
+// from pagination, and keeps scrolling smoothly even if an unrelated Bump
+// arrives mid-glide.
+func TestMailListWheelUpFromBottom(t *testing.T) {
+	setup := func(t *testing.T) (*harness, ui.Point) {
+		t.Helper()
+		h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+		h.putMany(accs[0], 45)
+		h.waitMail("all 45 messages", func() bool { return len(h.items()) == 45 })
+		h.drain()
+		h.tt.Frame()
+		r, ok := h.tt.Find("msg 000")
+		if !ok {
+			t.Fatal("msg 000 not found")
+		}
+		pt := r.Center()
+		h.tt.MoveTo(pt)
+		h.app.mail.main.list.ScrollToEnd()
+		h.drain()
+		h.tt.Frame()
+		h.tt.Advance(50 * time.Millisecond)
+		h.drain()
+		h.tt.Frame()
+		return h, pt
+	}
+
+	t.Run("from bottom", func(t *testing.T) {
+		h, pt := setup(t)
+		beforeFirst, _ := h.app.mail.main.list.Visible()
+		beforeY := h.app.mail.main.scroll.Y()
+		rev0 := ui.Untrack(live.Rev)
+		for range 6 {
+			h.tt.Wheel(pt, 0, -120, false, 0)
+			for range 4 {
+				h.tt.Advance(16 * time.Millisecond)
+			}
+		}
+		for range 15 {
+			h.tt.Advance(16 * time.Millisecond)
+		}
+		afterFirst, _ := h.app.mail.main.list.Visible()
+		afterY := h.app.mail.main.scroll.Y()
+		if afterFirst >= beforeFirst-3 || afterY >= beforeY-300 {
+			t.Fatalf("wheel up from bottom stuck: first %d -> %d, scrollY %.1f -> %.1f", beforeFirst, afterFirst, beforeY, afterY)
+		}
+		if h.app.mail.list.loading || h.app.mail.older.read.loading {
+			t.Fatal("scrolling up from an exhausted bottom started a pagination read")
+		}
+		if got := ui.Untrack(live.Rev); got != rev0 {
+			t.Fatalf("scrolling up from an exhausted bottom bumped live.Rev from %d to %d", rev0, got)
+		}
+	})
+
+	t.Run("mid-glide bump", func(t *testing.T) {
+		h, pt := setup(t)
+		beforeFirst, _ := h.app.mail.main.list.Visible()
+		beforeY := h.app.mail.main.scroll.Y()
+		for range 6 {
+			h.tt.Wheel(pt, 0, -120, false, 0)
+			for range 4 {
+				h.tt.Advance(16 * time.Millisecond)
+				live.Bump()
+			}
+		}
+		for range 15 {
+			h.tt.Advance(16 * time.Millisecond)
+		}
+		afterFirst, _ := h.app.mail.main.list.Visible()
+		afterY := h.app.mail.main.scroll.Y()
+		if afterFirst >= beforeFirst-3 || afterY >= beforeY-300 {
+			t.Fatalf("wheel up with mid-glide Bump stuck: first %d -> %d, scrollY %.1f -> %.1f", beforeFirst, afterFirst, beforeY, afterY)
+		}
+	})
+}
+
+// A contact's mail list also scrolls back up with a discrete mouse wheel after
+// reaching its bottom without triggering no-op live.Bump() calls.
+func TestContactMailWheelUpFromBottom(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	h.putMany(accs[0], 30)
+	h.waitMail("all 30 messages", func() bool { return len(h.items()) == 30 })
+	h.click("联系人")
+	h.until("contact mail loaded", func() bool {
+		return h.app.route.Contact == "bob@example.com" && len(h.app.contacts().mail) == 30
+	})
+	h.drain()
+	h.tt.Frame()
+	r, ok := h.tt.Find("msg 000")
+	if !ok {
+		t.Fatal("contact mail msg 000 not found")
+	}
+	pt := r.Center()
+	h.tt.MoveTo(pt)
+	// Scroll to the bottom of the contact's mail list.
+	for range 20 {
+		h.tt.Scroll(pt, 0, 400)
+	}
+	h.drain()
+	h.tt.Frame()
+	if !h.tt.HasText("msg 029") {
+		t.Fatal("did not reach bottom of contact mail list")
+	}
+	// Turn a discrete mouse wheel back up.
+	rev0 := ui.Untrack(live.Rev)
+	for range 10 {
+		h.tt.Wheel(pt, 0, -120, false, 0)
+		for range 4 {
+			h.tt.Advance(16 * time.Millisecond)
+		}
+	}
+	for range 15 {
+		h.tt.Advance(16 * time.Millisecond)
+	}
+	if h.tt.HasText("msg 029") {
+		t.Fatal("contact mail list stayed stuck at the bottom after wheeling up")
+	}
+	if h.app.contacts().more {
+		t.Fatal("scrolling up from exhausted contact mail started a pagination read")
+	}
+	if got := ui.Untrack(live.Rev); got != rev0 {
+		t.Fatalf("scrolling up from exhausted contact mail bumped live.Rev from %d to %d", rev0, got)
+	}
 }

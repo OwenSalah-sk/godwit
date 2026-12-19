@@ -747,13 +747,14 @@ func fetchItems(ctx context.Context, svc Service, v core.View, threads bool, cur
 	}
 }
 
-// loadMore appends the next page, unless one is loading already.
-func (p *mailPage) loadMore() {
+// loadMore appends the next page, unless one is loading already, and reports
+// whether it started a read.
+func (p *mailPage) loadMore() bool {
 	if p.savedViewID() != 0 {
-		return // each group loads on its own: viewLoadVisible
+		return false // each group loads on its own: viewLoadVisible
 	}
 	if p.list.loading || p.stalled || p.cursor == "" || p.searched {
-		return
+		return false
 	}
 	a := p.a
 	v, threads, cursor := p.view, p.threads, p.cursor
@@ -780,6 +781,7 @@ func (p *mailPage) loadMore() {
 		}
 		p.cursor = next
 	})
+	return true
 }
 
 // visibleBase are the rows of the active list before hiding rows optimistically
@@ -1809,6 +1811,10 @@ func (p *mailPage) mailList(ls *listSel) {
 		}
 		return d
 	}), nil)
+	// Only hand kit.List a new slice when its row keys or order change: each row
+	// reads its own latest fields from data via live.On, so unrelated Bumps skip
+	// setItems and avoid re-measuring the virtual list's row heights.
+	lines := ui.NewMemoFunc(func() []mailLine { return data.Get().lines }, sameKeys(func(r mailLine) string { return r.key }))
 	scroll := ls.scroll // the list made anew (back from another page) shows the rows it showed
 	if scroll == nil {
 		scroll = ui.NewScrollState()
@@ -1836,7 +1842,7 @@ func (p *mailPage) mailList(ls *listSel) {
 	// may stand in a list with no mail, which hides a list's own children.
 	frame := ui.Column().Style(style.Grow(1), style.MinHeight(0))
 	frame.Children(func() {
-		l = kit.List(func() []mailLine { return data.Get().lines }, func(r mailLine) string { return r.key }, func(r mailLine, _ ui.ListRow) {
+		l = kit.List(lines, func(r mailLine) string { return r.key }, func(r mailLine, _ ui.ListRow) {
 			if r.e.group != "" { // made anew as its count changes, as the view's mail comes and goes
 				latest := func() listEntry {
 					if i, ok := data.Peek().at[r.key]; ok {
@@ -2030,15 +2036,20 @@ func (p *mailPage) mailList(ls *listSel) {
 	// the list leaves nothing to scroll.
 	shown := func(first, last int) {
 		d := data.Peek()
+		var started bool
 		if last >= len(d.es)-5 {
 			if slices.ContainsFunc(d.rows, func(it mailItem) bool { return p.filter == 0 || it.Unread > 0 }) || p.pagingUnread() {
-				p.loadMore()
+				started = p.loadMore()
 			}
-			p.loadOlder()
-			live.Bump()
+			if p.loadOlder() {
+				started = true
+			}
 		}
-		if p.savedViewID() != 0 && !p.searched {
-			p.viewLoadVisible(d.rows, d.es, first, last)
+		if p.savedViewID() != 0 && !p.searched && p.viewLoadVisible(d.rows, d.es, first, last) {
+			started = true
+		}
+		if started {
+			live.Bump()
 		}
 	}
 	ui.Watch(func() [2]int {
@@ -2064,6 +2075,21 @@ func afterLayout[K comparable](key func() K, fn func()) {
 			return false
 		})
 	})
+}
+
+// sameKeys reports whether a and b hold the same row keys in the same order.
+func sameKeys[T any, K comparable](key func(T) K) func(a, b []T) bool {
+	return func(a, b []T) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if key(a[i]) != key(b[i]) {
+				return false
+			}
+		}
+		return true
+	}
 }
 
 // pagingUnread says the unread filter's view still counts unread mail
@@ -2190,11 +2216,11 @@ func (p *mailPage) olderFolder() int64 {
 
 // loadOlder fetches the next page of older mail from the server when the
 // list reached its end locally, unless one is under way, failed (重试 asks
-// again) or the server has nothing older.
-func (p *mailPage) loadOlder() {
+// again) or the server has nothing older. It reports whether it started a fetch.
+func (p *mailPage) loadOlder() bool {
 	f, o := p.olderFolder(), &p.older
 	if f == 0 || p.list.loading || p.stalled || p.cursor != "" || p.searched || p.filter != 0 || o.read.loading || o.err != nil || o.done[f] || o.notYet == f {
-		return
+		return false
 	}
 	a := p.a
 	o.folder = f
@@ -2217,6 +2243,7 @@ func (p *mailPage) loadOlder() {
 		}
 		p.reload() // the list shows what came in
 	})
+	return true
 }
 
 // stopOlder cancels the fetch of older mail; leaving the folder drops its error.

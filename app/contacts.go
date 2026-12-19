@@ -212,10 +212,11 @@ func (p *contactsPage) load() {
 	})
 }
 
-// loadMore reads the next page of the contact's mail, one read at a time.
-func (p *contactsPage) loadMore() {
+// loadMore reads the next page of the contact's mail, one read at a time, and
+// reports whether it started a read.
+func (p *contactsPage) loadMore() bool {
 	if p.more || p.cursor == "" || p.read.loading {
-		return
+		return false
 	}
 	a := p.a
 	addr, cursor := p.detailOf, p.cursor
@@ -233,6 +234,7 @@ func (p *contactsPage) loadMore() {
 		}
 		p.mail, p.cursor = append(p.mail, page.Items...), page.NextCursor
 	})
+	return true
 }
 
 // choose shows addr beside the list, as a click on its row does.
@@ -419,7 +421,8 @@ func (p *contactsPage) listView() {
 		}
 		return contactLine{}, false
 	}
-	l := kit.List(lines.Get, contactLine.key, func(cl contactLine, _ ui.ListRow) {
+	listLines := ui.NewMemoFunc(lines.Get, sameKeys(contactLine.key))
+	l := kit.List(listLines, contactLine.key, func(cl contactLine, _ ui.ListRow) {
 		if cl.head != "" {
 			kit.Text(cl.head, t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Background(t.Background),
 				style.Padding(th.Space(2), th.Space(2.5), th.Space(0.5), th.Space(2)))
@@ -619,8 +622,9 @@ func (p *contactsPage) detailMail() {
 		}
 		return core.MessageSummary{}, false
 	}
+	mailLines := ui.NewMemoFunc(func() []core.MessageSummary { return slices.Clone(mail()) }, sameKeys(func(m core.MessageSummary) int64 { return m.ID }))
 	scroll := ui.NewScrollState()
-	l := kit.List(mail, func(m core.MessageSummary) int64 { return m.ID }, func(m core.MessageSummary, _ ui.ListRow) {
+	l := kit.List(mailLines, func(m core.MessageSummary) int64 { return m.ID }, func(m core.MessageSummary, _ ui.ListRow) {
 		id := m.ID
 		live.On(func() string { // made anew as its mail changes, or the avatar comes
 			x, _ := at(id)
@@ -637,8 +641,7 @@ func (p *contactsPage) detailMail() {
 	// Judged by the rows the last frame showed, as the scroll changes, and
 	// once the mail changed is laid out.
 	shown := func(_, last int) {
-		if n := len(mail()); n > 0 && last >= n-5 {
-			p.loadMore()
+		if n := len(mail()); n > 0 && last >= n-5 && p.loadMore() {
 			live.Bump()
 		}
 	}
