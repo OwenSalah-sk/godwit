@@ -348,11 +348,16 @@ func BarMix(from, to style.Color, k float32) ui.Material {
 // PopoverAt is a panel placed by anchor as place says while open; a press
 // outside or Escape closes it.
 func PopoverAt(anchor ui.Element, open *ui.Signal[bool], place ui.Placement, body func()) {
+	PopoverPanel(anchor, open, place, func(ui.Element) { body() })
+}
+
+// PopoverPanel is PopoverAt with access to the whole panel, including its padding.
+func PopoverPanel(anchor ui.Element, open *ui.Signal[bool], place ui.Placement, body func(ui.Element)) {
 	countFrost(open)
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
 		panel.Style(rise(theme.MotionFast))
 		popoverCard(panel)
-		body()
+		body(panel)
 	}, place)
 }
 
