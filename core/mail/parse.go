@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime"
 	"mime/quotedprintable"
+	netmail "net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,8 @@ const (
 type Parsed struct {
 	MessageID, Subject, From, ReplyTo, InReplyTo string
 	To, Cc, References                           []string
-	Date                                         time.Time
+	Date                                         time.Time // the Date header
+	Arrived                                      time.Time // the topmost Received header's; zero when there is none, or none that parses
 	Text, HTML                                   string
 	Truncated                                    bool
 	Damaged                                      bool     // best-effort result: some part failed to read or decode
@@ -190,6 +192,7 @@ func Parse(raw []byte) (*Parsed, error) {
 		p.MessageID = l[0]
 	}
 	p.Date, _ = h.Date()
+	p.Arrived = receivedTime(h.Get("Received"))
 	p.To, p.Cc = addrs(&h, "To"), addrs(&h, "Cc")
 	if l := addrs(&h, "From"); len(l) > 0 {
 		p.From = l[0]
@@ -221,6 +224,29 @@ func Parse(raw []byte) (*Parsed, error) {
 	}
 	p.walk(e, "", 0)
 	return p, nil
+}
+
+// receivedTime is when the server that added the Received field value took the
+// message: the date after its last semicolon. Zero when it has none that parses.
+func receivedTime(value string) time.Time {
+	i := strings.LastIndexByte(value, ';')
+	if i < 0 {
+		return time.Time{}
+	}
+	t, err := netmail.ParseDate(strings.Join(strings.Fields(value[i+1:]), " "))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// ArrivedAt is when the message came, which lists sort by: its topmost
+// Received header, or without one its Date.
+func (p *Parsed) ArrivedAt() time.Time {
+	if p.Arrived.IsZero() {
+		return p.Date
+	}
+	return p.Arrived
 }
 
 // validHeader replaces bytes that are not UTF-8 in raw's header block with

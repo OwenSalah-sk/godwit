@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/godwit-email/godwit/core/ai"
 	"github.com/godwit-email/godwit/core/internal/testllm"
@@ -538,4 +539,21 @@ func TestSummaryRoleFollowsReadMail(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A failed question's quoted mail cites its Date header (sent_at), falling back
+// to date for mail stored before sent_at existed (#1161).
+func TestFailedQuotedDate(t *testing.T) {
+	e := newApprovalEnv(t)
+	arrived := time.Date(2026, 12, 18, 4, 24, 0, 0, time.UTC).Unix()
+	sent := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC).Unix()
+	res1, err := e.s.db.Execute(t.Context(), `INSERT INTO messages(account_id, subject, from_addr, date, sent_at) VALUES (1, 'Delayed', 'a@x', ?, ?)`, arrived, sent)
+	require.NoError(t, err)
+	res2, err := e.s.db.Execute(t.Context(), `INSERT INTO messages(account_id, subject, from_addr, date, sent_at) VALUES (1, 'Legacy', 'b@x', ?, NULL)`, arrived)
+	require.NoError(t, err)
+	cs, err := e.s.failedQuoted(t.Context(), fmt.Sprintf("[%d,%d]", res1.LastInsertID, res2.LastInsertID))
+	require.NoError(t, err)
+	require.Len(t, cs, 2)
+	assert.Equal(t, time.Unix(sent, 0), cs[0].Date)
+	assert.Equal(t, time.Unix(arrived, 0), cs[1].Date)
 }

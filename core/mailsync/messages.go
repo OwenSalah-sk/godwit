@@ -72,7 +72,7 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 	}
 	args := append([]any{a.id}, plan.args...)
 	args = append(args, nullable(p.MessageID), nullable(p.InReplyTo), nullable(strings.Join(p.References, " ")), p.Subject, p.From,
-		jsonList(p.To), jsonList(p.Cc), nullable(p.ReplyTo), p.Date.Unix(), flagString(m.Flags), size,
+		jsonList(p.To), jsonList(p.Cc), nullable(p.ReplyTo), p.ArrivedAt().Unix(), p.Date.Unix(), flagString(m.Flags), size,
 		mail.Snippet(p.Text), p.Truncated, len(p.Attachments) > 0, nullable(labelFP(p, size)),
 		p.ListUnsubscribe, p.ListUnsubscribePost, p.ListID, p.AutoSubmitted, p.Precedence, p.AuthenticationResults, secStatus, secReason, secScanned, verifyDKIM, p.RuleSent, nullable(m.ServerID), a.id, hash, hash)
 	// The body goes to its own table (ADR 0055), first: the message takes
@@ -81,15 +81,15 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 	stmts := append([]sqlite.Statement{{SQL: store.InsertBodyFirst, Args: []any{p.Text, nullable(p.HTML)}}}, plan.pre...)
 	stmts = append(stmts, sqlite.Statement{
 		SQL: `INSERT INTO messages(id, account_id, thread_id,
-			message_id, in_reply_to, refs, subject, from_addr, to_addrs, cc_addrs, reply_to, date, flags, size,
+			message_id, in_reply_to, refs, subject, from_addr, to_addrs, cc_addrs, reply_to, date, sent_at, flags, size,
 			snippet, body_truncated, has_attachments, label_fp, list_unsubscribe, list_unsubscribe_post, list_id, auto_submitted, precedence, auth_results, security_status, security_reason, security_scanned_at, security_verify_dkim, rule_sent, server_id, content_hash)
-			VALUES (` + store.NewMessageID + `, ?, ` + plan.expr + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			VALUES (` + store.NewMessageID + `, ?, ` + plan.expr + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
 			CASE WHEN EXISTS (SELECT 1 FROM messages WHERE account_id = ? AND content_hash = ?) THEN NULL ELSE ? END)`,
 		Args: args,
 	}, sqlite.Statement{
 		SQL: `INSERT INTO message_locations(message_id, folder_id, shown, server_ref, entered_at, date)
 			VALUES (last_insert_rowid(), ?, 1, ?, unixepoch(), ?)`,
-		Args: []any{f.id, ref, p.Date.Unix()},
+		Args: []any{f.id, ref, p.ArrivedAt().Unix()},
 	})
 	msgAt := len(stmts) - 2
 	for _, at := range p.Attachments {

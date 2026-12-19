@@ -8,6 +8,7 @@ import (
 	"github.com/godwit-email/godwit/internal/imagefetch"
 	"net"
 	"net/http"
+	netmail "net/mail"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,7 +78,7 @@ func loopbackImageClient() *http.Client {
 
 func (e *syncEnv) put(t *testing.T, folder, raw string) {
 	t.Helper()
-	_, err := e.im.User.Append(folder, bytes.NewReader([]byte(raw)), &imap.AppendOptions{})
+	_, err := e.im.User.Append(folder, bytes.NewReader([]byte(raw)), &imap.AppendOptions{Time: arrivedAt(raw)})
 	require.NoError(t, err)
 }
 
@@ -138,6 +139,17 @@ func splitAddr(t *testing.T, a string) (string, int) {
 	p, err := strconv.Atoi(a[i+1:])
 	require.NoError(t, err)
 	return a[:i], p
+}
+
+// arrivedAt is when a test server received raw: at its Date, as mail that came
+// at once; now (zero) without one.
+func arrivedAt(raw string) time.Time {
+	m, err := netmail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		return time.Time{}
+	}
+	d, _ := m.Header.Date()
+	return d
 }
 
 // eml builds a message. hdr holds extra header lines ("In-Reply-To: <a@x>").

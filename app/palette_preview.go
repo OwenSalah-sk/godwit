@@ -31,7 +31,7 @@ func (p *palette) preview(m core.MessageSummary) {
 		kit.AvatarImage(name, pc.avatar)
 		ui.Column().Style(s.Shrink(1)).Children(func() {
 			ui.Text(name).Style(s.FontWeight(500), s.SingleLine(true))
-			kit.Text(senderDate(p.a.clock.Now(), m.Date), t.Text.Xs).Style(s.TextColor(t.Muted)).Style(s.SingleLine(true))
+			kit.Text(senderDate(p.a.clock.Now(), m.SentAt), t.Text.Xs).Style(s.TextColor(t.Muted)).Style(s.SingleLine(true))
 		})
 	})
 	if _, ok := p.a.mail.folder(m.FolderID); ok {

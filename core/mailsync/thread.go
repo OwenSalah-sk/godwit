@@ -45,7 +45,7 @@ func planThread(ctx context.Context, db *store.DB, acc *account, p *mail.Parsed,
 	if len(tids) == 0 {
 		return threadPlan{
 			pre: []sqlite.Statement{{SQL: "INSERT INTO threads(account_id, subject, last_date) VALUES (?, ?, ?)",
-				Args: []any{acc.id, p.Subject, p.Date.Unix()}}},
+				Args: []any{acc.id, p.Subject, p.ArrivedAt().Unix()}}},
 			expr: "last_insert_rowid()",
 		}, nil
 	}
@@ -125,7 +125,7 @@ func subjectThread(ctx context.Context, db *store.DB, a *account, p *mail.Parsed
 	if len(mine) == 0 {
 		return 0, nil
 	}
-	d := p.Date.Unix()
+	d := p.ArrivedAt().Unix()
 	w := int64(subjectWindow / time.Second)
 	rows, err := db.Query(ctx, `SELECT thread_id, subject, from_addr, to_addrs, cc_addrs, reply_to,
 		CASE WHEN COALESCE(reply_to, '') != '' THEN COALESCE(list_id, '') ELSE '' END FROM messages

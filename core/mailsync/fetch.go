@@ -1026,16 +1026,14 @@ func toParsed(c *backend.Content) *mail.Parsed {
 			for i := range p.Attachments {
 				p.Attachments[i].Data = nil // downloaded on demand, as the backend's other mail
 			}
-			if p.Date.IsZero() {
-				p.Date = c.Date
-			}
+			dated(p, c)
 			textFromHTML(p)
 			return p
 		}
 	}
 	p := &mail.Parsed{}
 	if h, err := mail.Parse(c.Header); err == nil {
-		p.MessageID, p.Subject, p.Date, p.From, p.To, p.Cc = h.MessageID, h.Subject, h.Date, h.From, h.To, h.Cc
+		p.MessageID, p.Subject, p.Date, p.Arrived, p.From, p.To, p.Cc = h.MessageID, h.Subject, h.Date, h.Arrived, h.From, h.To, h.Cc
 		p.InReplyTo, p.References, p.ReplyTo = h.InReplyTo, h.References, h.ReplyTo
 		p.ListUnsubscribe, p.ListUnsubscribePost, p.ListID = h.ListUnsubscribe, h.ListUnsubscribePost, h.ListID
 		p.AutoSubmitted, p.Precedence = h.AutoSubmitted, h.Precedence
@@ -1043,9 +1041,7 @@ func toParsed(c *backend.Content) *mail.Parsed {
 		p.RuleSent = h.RuleSent
 		p.SimpleLoginAlias, p.SimpleLoginOriginalFrom = h.SimpleLoginAlias, h.SimpleLoginOriginalFrom
 	}
-	if p.Date.IsZero() {
-		p.Date = c.Date
-	}
+	dated(p, c)
 	parts, atts := mail.ParseStructure(c.Structure)
 	p.Attachments = atts
 	for _, tp := range parts {
@@ -1069,6 +1065,22 @@ func toParsed(c *backend.Content) *mail.Parsed {
 	}
 	textFromHTML(p)
 	return p
+}
+
+// dated fills in the dates p's headers lack with when the backend says the
+// server received it. The topmost Received goes before that for p.Arrived:
+// Gmail's internalDate can be the Date header's, days before a delayed
+// message came (#1161).
+func dated(p *mail.Parsed, c *backend.Content) {
+	if p.Arrived.IsZero() {
+		p.Arrived = c.Date
+	}
+	if p.Date.IsZero() {
+		p.Date = c.Date
+		if p.Date.IsZero() {
+			p.Date = p.Arrived
+		}
+	}
 }
 
 // textFromHTML makes p's text from its HTML when it has none, or its text is

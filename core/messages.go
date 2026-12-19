@@ -35,7 +35,8 @@ type MessageSummary struct {
 	Subject, From, FromName string
 	Snippet                 string
 	To, Cc                  []string
-	Date                    time.Time
+	Date                    time.Time // when it arrived: what lists sort by and show
+	SentAt                  time.Time // its Date header: what the message itself shows
 	Flags                   []string
 	HasAttachments          bool
 	AuthResults             string
@@ -102,7 +103,7 @@ func (a AttachmentInfo) Name() string {
 	return FileName(a.Filename, "attachment")
 }
 
-const msgCols = `m.id, m.thread_id, ` + shownFolder + `, m.subject, m.from_addr, m.snippet, m.to_addrs, m.cc_addrs, m.date, m.flags, m.has_attachments, m.auth_results, m.security_status, m.security_reason, m.security_scanned_at, ` + shownFolders + `, ` + listUnsubscribeCol
+const msgCols = `m.id, m.thread_id, ` + shownFolder + `, m.subject, m.from_addr, m.snippet, m.to_addrs, m.cc_addrs, m.date, m.flags, m.has_attachments, m.auth_results, m.security_status, m.security_reason, m.security_scanned_at, ` + shownFolders + `, ` + listUnsubscribeCol + `, m.sent_at`
 
 var msgColCount = strings.Count(msgCols, ",") + 1
 
@@ -134,9 +135,14 @@ func scanSummary(r []any) MessageSummary {
 	if raw := store.Str(r[16]); raw != "" {
 		hasUnsub = unsubscribeOf(raw, "", "").Method != ""
 	}
+	date := store.Int(r[8])
+	sent := date // mail stored before sent_at: its date is the Date header's
+	if r[17] != nil {
+		sent = store.Int(r[17])
+	}
 	return MessageSummary{ID: store.Int(r[0]), ThreadID: store.Int(r[1]), FolderID: store.Int(r[2]),
 		Subject: store.Str(r[3]), From: from, FromName: explicitHeaderName(from), Snippet: gomail.Snippet(store.Str(r[5])), // clean of what an older sync kept
-		To: jsonList(store.Str(r[6])), Cc: jsonList(store.Str(r[7])), Date: time.Unix(store.Int(r[8]), 0),
+		To: jsonList(store.Str(r[6])), Cc: jsonList(store.Str(r[7])), Date: time.Unix(date, 0), SentAt: time.Unix(sent, 0),
 		Flags: strings.Fields(store.Str(r[9])), HasAttachments: store.Int(r[10]) != 0,
 		AuthResults: authRes, Security: sec, FolderIDs: scanFolderIDs(r[15]), HasUnsubscribe: hasUnsub}
 }

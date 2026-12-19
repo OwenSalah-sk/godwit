@@ -39,7 +39,7 @@ func InsertLocal(ctx context.Context, db *store.DB, accountID, folderID int64, p
 	now := time.Now().Unix()
 	args := append([]any{accountID}, plan.args...)
 	args = append(args, nullable(p.MessageID), nullable(p.InReplyTo), nullable(strings.Join(p.References, " ")), p.Subject, p.From,
-		jsonList(p.To), jsonList(p.Cc), nullable(p.ReplyTo), p.Date.Unix(), `\Seen`, size,
+		jsonList(p.To), jsonList(p.Cc), nullable(p.ReplyTo), p.ArrivedAt().Unix(), p.Date.Unix(), `\Seen`, size,
 		mail.Snippet(p.Text), p.Truncated, len(p.Attachments) > 0, nullable(labelFP(p, size)),
 		p.ListUnsubscribe, p.ListUnsubscribePost, p.ListID, p.AutoSubmitted, p.Precedence, p.AuthenticationResults, secStatus, secReason, now, p.RuleSent, now, hash)
 	// The body goes to its own table (ADR 0055), first: the message takes
@@ -48,13 +48,13 @@ func InsertLocal(ctx context.Context, db *store.DB, accountID, folderID int64, p
 	stmts := append([]sqlite.Statement{{SQL: store.InsertBodyFirst, Args: []any{p.Text, nullable(p.HTML)}}}, plan.pre...)
 	stmts = append(stmts, sqlite.Statement{
 		SQL: `INSERT INTO messages(id, account_id, thread_id,
-			message_id, in_reply_to, refs, subject, from_addr, to_addrs, cc_addrs, reply_to, date, flags, size,
+			message_id, in_reply_to, refs, subject, from_addr, to_addrs, cc_addrs, reply_to, date, sent_at, flags, size,
 			snippet, body_truncated, has_attachments, label_fp, list_unsubscribe, list_unsubscribe_post, list_id, auto_submitted, precedence, auth_results, security_status, security_reason, security_scanned_at, rule_sent, labeled_at, content_hash)
-			VALUES (` + store.NewMessageID + `, ?, ` + plan.expr + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			VALUES (` + store.NewMessageID + `, ?, ` + plan.expr + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		Args: args,
 	}, sqlite.Statement{
 		SQL:  `INSERT INTO message_locations(message_id, folder_id, shown, entered_at, date) VALUES (last_insert_rowid(), ?, 1, unixepoch(), ?)`,
-		Args: []any{folderID, p.Date.Unix()},
+		Args: []any{folderID, p.ArrivedAt().Unix()},
 	})
 	msgAt := len(stmts) - 2
 	const msg = "(SELECT id FROM messages WHERE account_id = ? AND content_hash = ?)"

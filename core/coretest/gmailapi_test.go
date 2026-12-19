@@ -545,3 +545,34 @@ func TestGmailAPILoadOlderExcludesBinnedMessages(t *testing.T) {
 	require.Len(t, trashedMsgs, 1)
 	assert.Equal(t, []int64{gmailFolderByName(t, e, acc.ID, "TRASH").ID}, trashedMsgs[0].FolderIDs, "trashed message stays exclusively in Trash")
 }
+
+// Gmail gives a delayed message its Date header's time as internalDate: lists
+// sort it by its topmost Received, and what shows the message, or quotes it in
+// a reply, keeps its Date (#1161).
+func TestGmailAPIDelayedMailSortsByReceived(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	acc, g := addGmailAPIAccount(t, e, "alice@gmail.com")
+	now := time.Now().Truncate(time.Second)
+	sent, arrived := now.AddDate(0, 0, -40), now.Add(-time.Hour)
+	g.api.Deliver("INBOX", coretest.Msg("bob@example.com", "alice@gmail.com", "Yesterday's", "body", coretest.Date(now.AddDate(0, 0, -1))))
+	g.api.Deliver("INBOX", coretest.Msg("carol@example.com", "alice@gmail.com", "Delayed", "body", coretest.Date(sent), coretest.Received(arrived)))
+	require.NoError(t, e.Svc.SyncNow(t.Context(), acc.ID))
+
+	inbox := gmailFolderByName(t, e, acc.ID, "INBOX")
+	ms, err := e.Svc.ListMessages(t.Context(), core.View{FolderID: inbox.ID}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, ms.Items, 2)
+	m := ms.Items[0]
+	require.Equal(t, "Delayed", m.Subject)
+	assert.Equal(t, arrived.Unix(), m.Date.Unix())
+	assert.Equal(t, sent.Unix(), m.SentAt.Unix())
+	ts, err := e.Svc.ListThreads(t.Context(), core.View{FolderID: inbox.ID}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, ts.Items, 2)
+	assert.Equal(t, m.ThreadID, ts.Items[0].ID)
+	assert.Equal(t, arrived.Unix(), ts.Items[0].LastDate.Unix())
+
+	d, err := e.Svc.NewDraft(t.Context(), acc.ID, "reply", m.ID)
+	require.NoError(t, err)
+	assert.Contains(t, d.HTML, sent.Format(" 15:04"), "the quote's date")
+}

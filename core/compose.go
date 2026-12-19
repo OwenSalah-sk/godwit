@@ -312,7 +312,7 @@ func signatureHTML(sig string, cids map[string]bool, delim bool) string {
 
 // sourceMessage rebuilds what replying and forwarding need from the stored message.
 func (s *Service) sourceMessage(ctx context.Context, accountID, id int64) (*mail.Parsed, error) {
-	rows, err := s.db.Query(ctx, `SELECT m.message_id, m.subject, m.from_addr, m.reply_to, m.to_addrs, m.cc_addrs, m.date, `+bodyText("m")+`, `+bodyHTML("m")+`, COALESCE(m.list_id, '')
+	rows, err := s.db.Query(ctx, `SELECT m.message_id, m.subject, m.from_addr, m.reply_to, m.to_addrs, m.cc_addrs, COALESCE(m.sent_at, m.date), `+bodyText("m")+`, `+bodyHTML("m")+`, COALESCE(m.list_id, '')
 		FROM messages m WHERE id = ? AND (account_id = ? OR account_id IN (SELECT id FROM accounts WHERE kind = ?)) AND `+s.accessScope(ctx).messages("m"), id, accountID, KindLocalArchive) // a local archive's mail is answered from another account (ADR 0036)
 	if err != nil {
 		return nil, err

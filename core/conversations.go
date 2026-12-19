@@ -171,7 +171,7 @@ func (s *Service) failedQuoted(ctx context.Context, raw string) ([]Citation, err
 	}
 	out := make([]Citation, 0, len(ids))
 	for _, id := range ids {
-		rows, err := s.db.Query(ctx, "SELECT COALESCE(subject, ''), COALESCE(from_addr, ''), COALESCE(date, 0) FROM messages WHERE id = ?", id)
+		rows, err := s.db.Query(ctx, "SELECT COALESCE(subject, ''), COALESCE(from_addr, ''), COALESCE(sent_at, date, 0) FROM messages WHERE id = ?", id)
 		if err != nil {
 			return nil, err
 		}

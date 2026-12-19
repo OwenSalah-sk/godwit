@@ -2802,3 +2802,21 @@ func TestMailListWheelUpLeavesTheBottom(t *testing.T) {
 		}
 	}
 }
+
+// Mail delayed on the way is listed where it arrived, with that time; the
+// reader shows its Date header's (#1161).
+func TestDelayedMailListedByArrival(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	now := h.clock.Now()
+	arrived, sent := now.Add(-time.Minute), now.AddDate(0, 0, -3)
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "On time", "body", coretest.Date(now.AddDate(0, 0, -1))))
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "Delayed", "body", coretest.Date(sent), coretest.Received(arrived)))
+	h.syncNow(accs[0])
+	h.waitMail("both", func() bool { return len(h.items()) == 2 })
+	if it := h.items()[0]; it.Subject != "Delayed" || it.Date.Unix() != arrived.Unix() {
+		t.Fatalf("first is %q at %v, want Delayed at %v", it.Subject, it.Date, arrived)
+	}
+	h.see(listTime(now, arrived))
+	h.click("Delayed")
+	h.see(senderDate(now, sent))
+}

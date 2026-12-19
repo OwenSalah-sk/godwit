@@ -136,7 +136,7 @@ func (s *Service) pluginMail(ctx context.Context, id int64) (plugins.MailMessage
 	if err != nil {
 		return plugins.MailMessage{}, err
 	}
-	out := plugins.MailMessage{ID: m.ID, Subject: m.Subject, From: m.From, To: m.To, Cc: m.Cc, Date: m.Date.UTC(),
+	out := plugins.MailMessage{ID: m.ID, Subject: m.Subject, From: m.From, To: m.To, Cc: m.Cc, Date: m.SentAt.UTC(),
 		Text: m.Text, HTML: m.HTML, Truncated: m.Truncated}
 	for _, a := range m.Attachments {
 		out.Attachments = append(out.Attachments, plugins.AttachmentMeta{Name: a.Filename, Type: a.ContentType, Size: int64(a.Size)})
@@ -151,7 +151,7 @@ func (h *pluginHost) MailSearch(ctx context.Context, q string, limit int) (out [
 		}
 		list, err := h.s.Search(ctx, 0, q, limit)
 		for _, m := range list {
-			out = append(out, plugins.MailSummary{ID: m.ID, Subject: m.Subject, From: m.From, Date: m.Date.UTC(), Snippet: m.Snippet})
+			out = append(out, plugins.MailSummary{ID: m.ID, Subject: m.Subject, From: m.From, Date: m.SentAt.UTC(), Snippet: m.Snippet})
 		}
 		return err
 	})

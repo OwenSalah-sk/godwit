@@ -742,7 +742,7 @@ func (r *reader) citeCard(anchor ui.Element, m core.MessageSummary) {
 			ui.Column().Style(style.Grow(1), style.Shrink(1)).Children(func() {
 				ui.Row().Style(style.Gap(th.Space(2)), style.Align(style.Center)).Children(func() { // when, on the name's line
 					ui.Text(name).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1), style.Shrink(1))
-					kit.Text(senderDate(r.p.a.clock.Now(), m.Date), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true))
+					kit.Text(senderDate(r.p.a.clock.Now(), m.SentAt), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true))
 				})
 				if addr != "" && addr != name {
 					kit.Text(addr, t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.SingleLine(true))
@@ -782,7 +782,7 @@ func (r *reader) sourceLabel(m core.MessageSummary) string {
 			break
 		}
 	}
-	return listTime(r.p.a.clock.Now(), m.Date) + " · " + who
+	return listTime(r.p.a.clock.Now(), m.SentAt) + " · " + who
 }
 
 // reveal opens message id, from the history if it is there, and scrolls to it.

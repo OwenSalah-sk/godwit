@@ -3,6 +3,7 @@ package mailsync
 import (
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/godwit-email/godwit/backend"
@@ -48,5 +49,40 @@ func TestToParsedHTMLAsPlainText(t *testing.T) {
 	})
 	if strings.Contains(p.Text, "<p>") || !strings.Contains(p.Text, "Thanks for verifying.") {
 		t.Fatalf("text %q", p.Text)
+	}
+}
+
+// A message arrived when its topmost Received header says, else when the
+// backend does, else at its Date, which is kept as it is (#1161).
+func TestToParsedArrival(t *testing.T) {
+	date := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	received := time.Date(2026, 12, 18, 4, 24, 0, 0, time.UTC)
+	backendDate := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	const dated, top = "Date: Tue, 15 Dec 2026 09:00:00 +0000\r\n",
+		"Received: by 2002:a05:6a10 with SMTP id x;\r\n        Thu, 17 Dec 2026 20:24:00 -0800 (PST)\r\n"
+	const earlier = "Received: from a by b; Tue, 15 Dec 2026 09:00:02 +0000\r\n"
+	for _, c := range []struct {
+		name, header  string
+		backend       time.Time
+		arrived, sent time.Time
+	}{
+		{"the topmost Received", top + earlier + dated, backendDate, received, date},
+		{"no Received", dated, backendDate, backendDate, date},
+		{"a Received with no date that parses", "Received: from a by b; soon\r\n" + earlier + dated, backendDate, backendDate, date},
+		{"a Received with no date", "Received: from a by b\r\n" + dated, backendDate, backendDate, date},
+		{"only Date", dated, time.Time{}, date, date},
+		{"no Date", top, backendDate, received, backendDate},
+		{"no Date, no backend date", top, time.Time{}, received, received},
+	} {
+		raw := []byte(c.header + "Subject: s\r\n\r\nbody")
+		for kind, content := range map[string]*backend.Content{
+			"header": {Header: raw, Date: c.backend, Structure: &backend.Part{Ref: "1", ContentType: "text/plain"}},
+			"raw":    {Raw: raw, Date: c.backend},
+		} {
+			p := toParsed(content)
+			if !p.ArrivedAt().Equal(c.arrived) || !p.Date.Equal(c.sent) {
+				t.Errorf("%s, %s: arrived %v, sent %v, want %v, %v", c.name, kind, p.ArrivedAt(), p.Date, c.arrived, c.sent)
+			}
+		}
 	}
 }

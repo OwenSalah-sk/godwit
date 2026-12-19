@@ -109,7 +109,7 @@ func (s *Service) mailContext(ctx context.Context, scope *gateway.Scope, ids []i
 		if cut {
 			block += truncatedNote
 		}
-		out[i] = mailItem{MessageID: m.ID, Subject: m.Subject, From: m.From, Date: m.Date, Suspect: suspect, Quote: quote, Block: block}
+		out[i] = mailItem{MessageID: m.ID, Subject: m.Subject, From: m.From, Date: m.SentAt, Suspect: suspect, Quote: quote, Block: block}
 	}
 	return out, nil
 }
@@ -142,7 +142,7 @@ func (s *Service) summaryContext(scope *gateway.Scope, list []MessageSummary) []
 		quote := ai.InjectionQuote(text)
 		suspect := quote != ""
 		text = linkRefs(mailHeader(m), m.ID) + "\n" + snippetLinks(m.Snippet, m.ID)
-		out = append(out, mailItem{MessageID: m.ID, Subject: m.Subject, From: m.From, Date: m.Date,
+		out = append(out, mailItem{MessageID: m.ID, Subject: m.Subject, From: m.From, Date: m.SentAt,
 			Suspect: suspect, Quote: quote, Block: ai.Untrusted(fmt.Sprintf("message:%d", m.ID), text, suspect)})
 	}
 	return out
@@ -156,12 +156,12 @@ func (s *Service) subjectContext(scope *gateway.Scope, list []MessageSummary) []
 	for _, m := range list {
 		quote := ai.InjectionQuote(m.Subject)
 		suspect := quote != ""
-		out = append(out, mailItem{MessageID: m.ID, Subject: m.Subject, From: m.From, Date: m.Date,
+		out = append(out, mailItem{MessageID: m.ID, Subject: m.Subject, From: m.From, Date: m.SentAt,
 			Suspect: suspect, Quote: quote, Block: ai.Untrusted(fmt.Sprintf("message:%d", m.ID), linkRefs("Subject: "+m.Subject, m.ID), suspect)})
 	}
 	return out
 }
 
 func mailHeader(m MessageSummary) string {
-	return "Subject: " + m.Subject + "\nFrom: " + m.From + "\nDate: " + m.Date.UTC().Format(time.RFC3339) + "\n"
+	return "Subject: " + m.Subject + "\nFrom: " + m.From + "\nDate: " + m.SentAt.UTC().Format(time.RFC3339) + "\n"
 }

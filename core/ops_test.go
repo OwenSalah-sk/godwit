@@ -87,7 +87,7 @@ func (e *syncEnv) reopen(t *testing.T) {
 
 func (e *syncEnv) putFlagged(t *testing.T, folder, raw string, flags ...imap.Flag) {
 	t.Helper()
-	_, err := e.im.User.Append(folder, strings.NewReader(raw), &imap.AppendOptions{Flags: flags})
+	_, err := e.im.User.Append(folder, strings.NewReader(raw), &imap.AppendOptions{Flags: flags, Time: arrivedAt(raw)})
 	require.NoError(t, err)
 }
 

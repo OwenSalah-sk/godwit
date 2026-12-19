@@ -1171,6 +1171,11 @@ var Migrations = [][]string{{
 	// sidebar, one level deep. NULL: a top-level account; removing the parent
 	// makes its children top-level again.
 	`ALTER TABLE accounts ADD COLUMN parent_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL`,
+}, {
+	// messages.date, which every list sorts by, is when the message arrived;
+	// sent_at is its Date header. NULL for mail stored before: its date is the
+	// Date header's.
+	`ALTER TABLE messages ADD COLUMN sent_at INTEGER`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's
