@@ -129,10 +129,15 @@ func TestSidebarAttachedAccountLabelsIndent(t *testing.T) {
 
 	// Move 其他文件夹 above the top-level 标签 section so the first 标签 match is
 	// inside 其他文件夹, and show an empty view so mail-row chips and the 草稿
-	// title do not collide with sidebar labels.
-	st := h.app.settings
-	st.SidebarOrder = "accounts,views,labels"
-	h.app.changeSettings(st)
+	// title do not collide with sidebar labels. Wait for the settings save to
+	// commit before autoLabel opens a second SQLite connection; otherwise a
+	// failed save reverts SidebarOrder to the default order with 标签 on top.
+	h.setLayout(func(st *core.Settings) { st.SidebarOrder = "accounts,views,labels" })
+	h.until("sidebar order saved", func() bool {
+		return h.app.writes.keys["settings"] == nil &&
+			h.app.settingsOK.SidebarOrder == "accounts,views,labels" &&
+			h.app.settings.SidebarOrder == "accounts,views,labels"
+	})
 	h.navigate(Route{Page: PageMail, View: core.View{Unified: "starred"}})
 
 	// Label only the attached account first so its Labels header is the first
@@ -150,21 +155,43 @@ func TestSidebarAttachedAccountLabelsIndent(t *testing.T) {
 	*p.accountLabelsOpen(child.ID) = true
 	live.Bump()
 
+	otherHead := i18n.T("mail.other_folders")
+	viewsHead := i18n.T("view.title")
+	parentRow := parent.Email + " · " + otherHead
+	childRow := child.Email + " · " + otherHead
 	labelsHead := i18n.T("mail.labels")
 	otpLabel := "验证码"
 	draftsLabel := i18n.T("mail.folder.drafts")
 	h.until("attached account's labels under 其他文件夹", func() bool {
 		h.tt.Frame()
 		ts := h.tt.Texts()
-		ca := slices.Index(ts, child.Email+" · "+i18n.T("mail.other_folders"))
-		return ca >= 0 && slices.Contains(ts[ca:], labelsHead) && slices.Contains(ts[ca:], otpLabel)
+		oi := slices.Index(ts, otherHead)
+		pa := slices.Index(ts, parentRow)
+		ca := slices.Index(ts, childRow)
+		vi := slices.Index(ts, viewsHead)
+		return h.app.settings.SidebarOrder == "accounts,views,labels" &&
+			oi >= 0 && pa > oi && ca > pa && vi > ca &&
+			!slices.Contains(ts[:ca], labelsHead) && !slices.Contains(ts[:ca], otpLabel) &&
+			slices.Contains(ts[ca:vi], labelsHead) && slices.Contains(ts[ca:vi], otpLabel)
 	})
+	parentRect, ok := h.tt.Find(parentRow)
+	require.True(t, ok)
+	childRect, ok := h.tt.Find(childRow)
+	require.True(t, ok)
+	viewsRect, ok := h.tt.Find(viewsHead)
+	require.True(t, ok)
 	parentDrafts, ok := h.tt.Find(draftsLabel)
 	require.True(t, ok)
 	childLabels, ok := h.tt.Find(labelsHead)
 	require.True(t, ok)
 	childOtp, ok := h.tt.Find(otpLabel)
 	require.True(t, ok)
+	require.Greater(t, parentDrafts.Y, parentRect.Y)
+	require.Less(t, parentDrafts.Y, childRect.Y)
+	require.Greater(t, childLabels.Y, childRect.Y)
+	require.Less(t, childLabels.Y, viewsRect.Y)
+	require.Greater(t, childOtp.Y, childLabels.Y)
+	require.Less(t, childOtp.Y, viewsRect.Y)
 
 	// Now label the parent too and fold the child's labels, so both first
 	// matches are the parent's.
@@ -179,14 +206,27 @@ func TestSidebarAttachedAccountLabelsIndent(t *testing.T) {
 	h.until("parent account's labels under 其他文件夹", func() bool {
 		h.tt.Frame()
 		ts := h.tt.Texts()
-		pa := slices.Index(ts, parent.Email+" · "+i18n.T("mail.other_folders"))
-		ca := slices.Index(ts, child.Email+" · "+i18n.T("mail.other_folders"))
-		return pa >= 0 && ca > pa && slices.Contains(ts[pa:ca], labelsHead) && slices.Contains(ts[pa:ca], otpLabel)
+		oi := slices.Index(ts, otherHead)
+		pa := slices.Index(ts, parentRow)
+		ca := slices.Index(ts, childRow)
+		vi := slices.Index(ts, viewsHead)
+		return h.app.settings.SidebarOrder == "accounts,views,labels" &&
+			oi >= 0 && pa > oi && ca > pa && vi > ca &&
+			!slices.Contains(ts[:pa], labelsHead) && !slices.Contains(ts[:pa], otpLabel) &&
+			slices.Contains(ts[pa:ca], labelsHead) && slices.Contains(ts[pa:ca], otpLabel)
 	})
+	parentRect, ok = h.tt.Find(parentRow)
+	require.True(t, ok)
+	childRect, ok = h.tt.Find(childRow)
+	require.True(t, ok)
 	parentLabels, ok := h.tt.Find(labelsHead)
 	require.True(t, ok)
 	parentOtp, ok := h.tt.Find(otpLabel)
 	require.True(t, ok)
+	require.Greater(t, parentLabels.Y, parentRect.Y)
+	require.Less(t, parentLabels.Y, childRect.Y)
+	require.Greater(t, parentOtp.Y, parentLabels.Y)
+	require.Less(t, parentOtp.Y, childRect.Y)
 
 	assert.Equal(t, parentDrafts.X, parentLabels.X, "parent's Labels header aligns with its Drafts folder")
 	assert.Greater(t, childLabels.X, parentLabels.X, "attached account's Labels header is indented past parent's")
