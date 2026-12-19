@@ -1393,6 +1393,24 @@ func TestSingleMessageHeadDoesNotCollapse(t *testing.T) {
 	}
 }
 
+func TestReplyCoalescesPendingClicks(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	m := h.deliverOne(accs[0], coretest.Msg("bob@example.com", accs[0].Email, "Question", "can you?"))
+	h.openThread(m.ThreadID)
+	h.seeBody(m.ID)
+	for range 3 {
+		h.app.mail.reader.draft("reply")
+	}
+	h.composeOpened(0)
+	if len(h.app.pendingDrafts) != 0 {
+		t.Fatal("draft still marked as pending after opening")
+	}
+	counts, err := h.app.svc.DraftCounts(t.Context())
+	if err != nil || counts[accs[0].ID] != 1 {
+		t.Fatalf("draft counts: %v, error: %v", counts, err)
+	}
+}
+
 // A draft created after the user switched mail still opens: its window
 // does not cover the reader.
 func TestReplyAfterSwitchingMailOpensWindow(t *testing.T) {

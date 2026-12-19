@@ -922,11 +922,24 @@ func draftSource(msgs []core.MessageSummary, target int64, mode string) (core.Me
 	return replyTarget(msgs, target)
 }
 
+type draftRequest struct {
+	message int64
+	mode    string
+}
+
 // draft starts a reply, reply-all or forward of m from account acc (0 to
 // look it up by m's folder) and opens it in a compose window. A local
 // archive's mail is answered from the default account that sends (core picks
 // it): the compose window's From picks another.
 func (a *App) draft(m core.MessageSummary, acc int64, mode string) {
+	key := draftRequest{m.ID, mode}
+	if a.pendingDrafts[key] {
+		return
+	}
+	if a.pendingDrafts == nil {
+		a.pendingDrafts = make(map[draftRequest]bool)
+	}
+	a.pendingDrafts[key] = true
 	var id int64
 	a.do(func(ctx context.Context) (err error) {
 		if acc == 0 { // the folders have not loaded yet
@@ -938,6 +951,7 @@ func (a *App) draft(m core.MessageSummary, acc int64, mode string) {
 		id = d.ID
 		return err
 	}, func(err error) {
+		delete(a.pendingDrafts, key)
 		if err != nil {
 			a.toastErr(err)
 			return

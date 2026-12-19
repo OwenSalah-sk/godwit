@@ -1,10 +1,12 @@
 package core
 
 import (
+	"context"
 	"github.com/godwit-email/godwit/core/mail"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"testing"
+	"time"
 )
 
 // requireQuoteDropsBad replies to a mail quoting a bad image x next to a good
@@ -22,6 +24,20 @@ func requireQuoteDropsBad(t *testing.T, html string, bad []byte) {
 	assert.Equal(t, []string{d.Attachments[0].ContentID}, mail.CIDs(d.HTML))
 	assert.NotContains(t, d.HTML, "cid:x")
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM drafts"))
+}
+
+func TestReplyDuringSyncDoesNotWaitForInlineImage(t *testing.T) {
+	e, id := quotedFixture(t, `<p>question</p><img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+	unlock, err := e.s.lockAccount(bg, e.acc.ID)
+	require.NoError(t, err)
+	defer unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	d, err := e.s.NewDraft(ctx, e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	require.Contains(t, d.HTML, "question")
+	require.NotContains(t, d.HTML, "cid:x")
+	require.Empty(t, d.Attachments)
 }
 
 func TestQuotedImagesMissingIsDropped(t *testing.T) {

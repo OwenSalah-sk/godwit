@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/godwit-email/godwit/core/mail"
 	"github.com/godwit-email/godwit/core/store"
@@ -60,7 +61,15 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 		}
 		sources[id] = source{store.Int(r[0]), store.Int(r[2])}
 	}
-	fetcher := s.newAttachmentFetcher(ctx)
+	// A sync may hold the account lock for minutes. Bound the total wait
+	// for optional reply images without cancelling the draft itself.
+	fetchCtx := ctx
+	if d.Mode == "reply" || d.Mode == "reply_all" {
+		var cancel context.CancelFunc
+		fetchCtx, cancel = context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer cancel()
+	}
+	fetcher := s.newAttachmentFetcher(fetchCtx)
 	defer fetcher.close()
 	// The mcp role may reply but not download attachments (rpc/roles.go): for
 	// it, only images already on this device are copied.

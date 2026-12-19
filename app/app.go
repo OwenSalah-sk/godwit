@@ -207,11 +207,12 @@ type syncBatch struct {
 
 // App is the interface's state. Every field is read and written on the UI thread.
 type App struct {
-	svc   Service
-	plat  Platform
-	post  func(func())
-	clock Clock
-	oauth OAuthFlow
+	svc           Service
+	plat          Platform
+	post          func(func())
+	clock         Clock
+	oauth         OAuthFlow
+	pendingDrafts map[draftRequest]bool
 
 	ctx      context.Context // cancelled by Close or Start's ctx
 	cancel   context.CancelFunc
