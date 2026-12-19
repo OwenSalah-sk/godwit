@@ -73,13 +73,15 @@ func (p *askPage) Title() (string, string) {
 }
 
 // Sidebar: the page switch, New conversation, then the recent ones; a right click deletes one.
-func (p *askPage) Sidebar() { live.Page(p.sidebar) }
+func (p *askPage) Sidebar() {
+	p.a.sidebarHead()
+	live.Page(p.sidebar)
+}
 
 func (p *askPage) sidebar() {
 	c := ui.Current()
 	a := p.a
 	t, th := theme.Of(), ui.Untrack(c.Theme)
-	a.sidebarHead()
 	newChat := kit.SidebarItem(kit.SidebarItemOpts{OnClick: func() { defer live.Bump(); a.navigate(Route{Page: PageWit}) }}).Style(s.Gap(th.Space(2.5))).Style(s.Margin(0, sidebarInset(), 0, 0))
 	newChat.Children(func() {
 		kit.SidebarIcon(newChat, "square-pen", false)

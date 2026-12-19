@@ -105,6 +105,25 @@ func TestShellNavigation(t *testing.T) {
 	want("forward with an empty stack", PageSettings)
 }
 
+func TestSettingsClickDuringSync(t *testing.T) {
+	var acc core.Account
+	h := newHarnessWith(t, []coretest.Option{coretest.WithoutAutoSync()}, func(e *coretest.Env) { acc = e.AddAccount(t, "alice@example.com") })
+	h.until("initial load", func() bool { return h.app.loaded })
+	r, ok := h.tt.Find(i18n.T("shell.nav.settings"))
+	if !ok {
+		t.Fatal("settings button missing")
+	}
+	at := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	h.tt.MoveTo(at)
+	h.tt.Press(at, 0)
+	h.post(func() { h.app.onEvent(events.Event{Type: events.SyncStarted, AccountID: acc.ID}) })
+	h.see(i18n.T("shell.sync.syncing"))
+	h.tt.Release(at)
+	if h.app.route.Page != PageSettings {
+		t.Fatal("lost Settings click during sync")
+	}
+}
+
 func TestSyncStatus(t *testing.T) {
 	var acc core.Account // no background sync: a worker's sync would reset the age
 	h := newHarnessWith(t, []coretest.Option{coretest.WithoutAutoSync()}, func(e *coretest.Env) { acc = e.AddAccount(t, "alice@example.com") })

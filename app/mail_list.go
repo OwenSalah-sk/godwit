@@ -140,6 +140,7 @@ type mailPage struct {
 	accOpenSeen              map[int64]bool          // what accOpen last was when it was saved, by account
 	accLabelsOpen            map[int64]*bool         // account labels unfolded in the sidebar, by account
 	folderOpen               map[folderKey]*bool     // user folders unfolded in the sidebar
+	sidePress                func(bool)              // keep a pressed sidebar row until release
 	side                     sideKeys                // the sidebar arrow keys (sidebar_keys.go)
 	draftScroll              kit.ScrollKeeper        // the draft pane's scrolling, as the pane is made anew (by draft)
 	outboxScroll             kit.ScrollKeeper        // the outbox's and Scheduled's, as theirs is (by which)

@@ -157,18 +157,16 @@ func syncDot(l syncLevel) (s kit.Status, ok bool) {
 	return 0, false
 }
 
+func (a *App) hasSyncAlert(hs []syncHealth) bool {
+	return len(hs) > 0 && a.syncBatch == nil && (hs[0].level == syncAction || hs[0].level == syncRetrying)
+}
+
 // syncAlertCard renders a full-width status card directly above the Settings
 // row when one or more accounts are retrying or need user action, giving the
 // full reason and account name room to read without truncating beside Settings.
-func (a *App) syncAlertCard(hs []syncHealth) (ui.Element, bool) {
+func (a *App) syncAlertCard(hs []syncHealth) ui.Element {
 	c := ui.Current()
-	if len(hs) == 0 || a.syncBatch != nil {
-		return ui.Element{}, false
-	}
 	w := hs[0]
-	if w.level != syncAction && w.level != syncRetrying {
-		return ui.Element{}, false
-	}
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	tone, fg, dot := kit.ToneWarning, t.WarningText, kit.Attention
 	if w.level == syncAction {
@@ -199,7 +197,7 @@ func (a *App) syncAlertCard(hs []syncHealth) (ui.Element, bool) {
 		})
 		ui.Icon(icons.Get("chevron-right")).Style(style.Width(theme.IconSm), style.Height(theme.IconSm)).Style(style.TextColor(fg.Alpha(0.75)), style.GroupHover(style.TextColor(fg)), style.NoShrink(true))
 	})
-	return card, true
+	return card
 }
 
 // syncStatus sits on the right end of the sidebar's footer row beside Settings:

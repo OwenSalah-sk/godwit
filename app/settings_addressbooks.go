@@ -95,7 +95,7 @@ func abTrouble(ab core.AddressBook) (action, retrying bool) {
 
 // entryRow is a row of Settings' accounts list: the mark with its status
 // badge, the name, and what it syncs under it.
-func (p *settingsPage) entryRow(e accountEntry, selected bool, route string) {
+func (p *settingsPage) entryRow(e accountEntry, selected bool, route string, press func(bool)) {
 	c := ui.Current()
 	a := p.a
 	t, th := theme.Of(), ui.Untrack(c.Theme)
@@ -121,7 +121,7 @@ func (p *settingsPage) entryRow(e accountEntry, selected bool, route string) {
 		mark = func() { presetMark(e.ab.Preset, theme.MarkSm) }
 	}
 	kit.SidebarItem(kit.SidebarItemOpts{Selected: selected, OnClick: func() { defer live.Bump(); a.navigate(Route{Page: PageSettings, Settings: route}) }}).
-		Style(style.Height(th.Space(11))).Children(func() {
+		OnPress(press).Style(style.Height(th.Space(11))).Children(func() {
 		badgedMark(mark, action, retrying)
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
 			ui.Text(name).Style(style.SingleLine(true))

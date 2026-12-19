@@ -1872,7 +1872,26 @@ func (p *mailPage) titleActions() {
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyR, reply("reply"))
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, reply("reply_all"))
-	live.Page(p.titleButtons)
+	// Keep the pressed button through unrelated refreshes. A different
+	// session or a changed action must still cancel the press.
+	type buttons struct {
+		target           *session
+		blocked, starred bool
+		role, language   string
+		disabled         [5]string
+	}
+	live.PageOn(func() buttons {
+		r, ok := p.openReader()
+		if !ok {
+			return buttons{}
+		}
+		b := buttons{target: r.session, blocked: p.reader.prev != nil, starred: r.starred(), role: p.currentFolderRole(), language: i18n.Language()}
+		rows := r.items()
+		for i, act := range [...]string{"toggle_star", "inbox", "archive", "junk", "delete"} {
+			b.disabled[i] = p.cannot(rows, act)
+		}
+		return b
+	}, func(buttons) { p.titleButtons() })
 }
 
 // titleButtons are the title bar's actions on the open thread.

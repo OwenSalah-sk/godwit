@@ -642,13 +642,12 @@ func (a *App) titleBar(h float32) {
 				a.titleSearch()
 			}
 			ui.Spacer()
-			if k.page == PageMail {
-				a.mail.titleActions()
-			}
 			if k.contacts {
 				a.page().(*contactsPage).titleActions()
 			}
 		})
+		// An unread count change replaces the title, not a pressed action.
+		live.Show(func() bool { return a.route.Page == PageMail }, a.mail.titleActions)
 		a.titleSync()
 	})
 	_ = t
@@ -819,7 +818,6 @@ func (a *App) contextBar() {
 						}
 					})
 					ui.Spacer()
-					a.mail.titleActions()
 				case k.contacts:
 					ui.Row().Style(s.Align(s.Center), s.Gap(th.Space(2)), s.Width(live.F(func() float32 { return a.listWidth() + th.Space(2) })), s.MinWidth(0), s.Shrink(titleShrink), s.Padding(0, th.Space(2), 0, th.Space(1))).Children(func() {
 						titleText(k.title, k.sub)
@@ -832,6 +830,7 @@ func (a *App) contextBar() {
 					})
 				}
 			})
+			live.Show(func() bool { return a.route.Page == PageMail }, a.mail.titleActions)
 		})
 		a.titleSync()
 	})
@@ -1064,6 +1063,31 @@ func sidebarInset() float32 {
 	return th.Space(3) + th.Space(2)
 }
 
+// sidebarRows refreshes like live.Page, except while a row is pressed.
+func sidebarRows(rows func(press func(bool))) {
+	// Rebuilding a pressed row discards the click. Keep this sidebar until
+	// release, including a release outside the row or a drag taking over.
+	// OnPress(false) precedes OnClick, so catch up after the event.
+	c := ui.Current()
+	var held bool
+	var generation uint64
+	released := ui.NewSignal(uint64(0))
+	press := func(down bool) {
+		held = down
+		if !held {
+			c.Post(func() { released.Set(released.Peek() + 1) })
+		}
+	}
+	live.PageOn(func() uint64 {
+		if held {
+			released.Get() // only a deferred rebuild needs to observe the release
+		} else {
+			generation++
+		}
+		return generation
+	}, func(uint64) { rows(press) })
+}
+
 // sidebarScroll scrolls a page's sidebar list (sidebarInset). The sidebar is
 // made anew as what it shows changes (a new mail's count, a Bump), which keeps
 // the list where it was scrolled to; another page's sidebar starts at its top.
@@ -1111,26 +1135,32 @@ func (a *App) sidebarFoot() {
 			})
 		}
 		tick := minuteTick()
-		live.On(func() string { return a.syncKey(tick) }, func(string) {
+		// Settings must outlive a change to the status beside it.
+		key := func() string { return a.syncKey(tick) }
+		placement := ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: theme.PopupOffset}
+		live.On(key, func(string) {
 			hs := a.syncHealths()
-			alertCard, hasAlert := a.syncAlertCard(hs)
-			foot := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(th.Space(1)))
-			foot.Children(func() {
-				b := kit.SidebarItem(kit.SidebarItemOpts{Small: true, OnClick: func() { defer live.Bump(); a.navigate(Route{Page: PageSettings}) }}).
-					Style(s.Gap(th.Space(2)), s.NoShrink(true))
-				b.Children(func() {
-					kit.SidebarIcon(b, "sliders-horizontal", false)
-					kit.Text(i18n.T("shell.nav.settings"), t.Text.Sm).Style(s.SingleLine(true))
-				})
-				a.syncStatus(hs, hasAlert)
-			})
-			if len(hs) > 0 {
-				anchor := foot
-				if hasAlert {
-					anchor = alertCard
-				}
-				kit.PopoverAt(anchor, live.Sig(&a.syncOpen), ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: theme.PopupOffset}, func() { a.syncMenu(hs) })
+			if a.hasSyncAlert(hs) {
+				card := a.syncAlertCard(hs)
+				kit.PopoverAt(card, live.Sig(&a.syncOpen), placement, func() { a.syncMenu(hs) })
 			}
+		})
+		foot := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(th.Space(1)))
+		foot.Children(func() {
+			b := kit.SidebarItem(kit.SidebarItemOpts{Small: true, OnClick: func() { defer live.Bump(); a.navigate(Route{Page: PageSettings}) }}).
+				Style(s.Gap(th.Space(2)), s.NoShrink(true))
+			b.Children(func() {
+				kit.SidebarIcon(b, "sliders-horizontal", false)
+				kit.Text(i18n.T("shell.nav.settings"), t.Text.Sm).Style(s.SingleLine(true))
+			})
+			live.On(key, func(string) {
+				hs := a.syncHealths()
+				hasAlert := a.hasSyncAlert(hs)
+				a.syncStatus(hs, hasAlert)
+				if len(hs) > 0 && !hasAlert {
+					kit.PopoverAt(foot, live.Sig(&a.syncOpen), placement, func() { a.syncMenu(hs) })
+				}
+			})
 		})
 	})
 }

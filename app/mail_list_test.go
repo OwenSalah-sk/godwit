@@ -128,6 +128,81 @@ func (h *harness) scrollLoad(n int) {
 	})
 }
 
+// A posted sync update can land between the two halves of one click.
+func TestMailClickAcrossRefresh(t *testing.T) {
+	for _, target := range []string{"sidebar", "list", "action"} {
+		t.Run(target, func(t *testing.T) {
+			h, accs := mailHarness(t, nil, "alice@example.com")
+			h.putMany(accs[0], 2)
+			h.waitMail("two messages", func() bool { return len(h.items()) == 2 })
+			first, second := h.items()[0], h.items()[1]
+			h.openThread(first.ID)
+			p := h.app.mail
+			h.until("reader ready", func() bool { return p.reader.loaded && !p.list.loading })
+			label := map[string]string{
+				"sidebar": i18n.T("mail.unified.starred"),
+				"list":    second.Subject,
+				"action":  i18n.T("mail.action.star"),
+			}[target]
+			r, ok := h.tt.Find(label)
+			if !ok {
+				t.Fatalf("no %q", label)
+			}
+			pt := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+			h.tt.MoveTo(pt)
+			h.tt.Press(pt, 0)
+			seq := p.reloadSeq
+			if target == "action" {
+				// A changed unread count also rebuilds the title next to the button.
+				// Two arrivals outnumber even a concurrent mark-read of the first thread.
+				for i, subject := range []string{"more", "another"} {
+					h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, subject, "body", at(h.clock.Now(), 2+i)))
+				}
+				h.syncNow(accs[0])
+				h.post(p.reload)
+			} else {
+				h.post(p.refreshList)
+			}
+			h.until("refresh landed", func() bool { return p.reloadSeq > seq && !p.list.loading && !p.reader.read.loading })
+			h.tt.Release(pt)
+			switch target {
+			case "sidebar":
+				if h.app.route.View.Unified != "starred" {
+					t.Fatalf("sidebar click lost: %+v", h.app.route)
+				}
+			case "list":
+				if h.app.route.ThreadID != second.ID {
+					t.Fatalf("list click lost: %+v", h.app.route)
+				}
+			case "action":
+				h.waitMail("the open thread starred", p.reader.starred)
+				if h.app.route.ThreadID != first.ID {
+					t.Fatalf("star click lost: %+v", h.app.route)
+				}
+			}
+		})
+	}
+}
+
+func TestSidebarRefreshAfterCanceledClick(t *testing.T) {
+	h, _ := mailHarness(t, nil, "alice@example.com")
+	r := h.findSidebar(i18n.T("mail.unified.starred"))
+	pt := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	h.tt.MoveTo(pt)
+	h.tt.Press(pt, 0)
+	h.app.accounts[0].Alias = "Renamed"
+	live.Bump()
+	h.tt.Frame()
+	if h.tt.HasText("Renamed") {
+		t.Fatal("sidebar replaced while pressed")
+	}
+	h.tt.Release(ui.Point{})
+	h.tt.Frame()
+	if !h.tt.HasText("Renamed") || h.app.route.View.Unified != "inbox" {
+		t.Fatal("releasing outside should refresh the sidebar without navigating")
+	}
+}
+
 func TestSidebarAccountsAndViews(t *testing.T) {
 	h, accs := mailHarness(t, nil, "alice@example.com", "carol@example.com")
 	alias := "Work"

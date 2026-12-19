@@ -118,18 +118,24 @@ func sidebarFolders(acc int64, fs []core.Folder) []sideFolder {
 // Sidebar: the page switch; Compose; the unified views; the label and account
 // groups, each foldable; every account's drafts, the outbox and Scheduled
 // while they hold mail.
-func (p *mailPage) Sidebar() { live.Page(p.sidebar) }
+func (p *mailPage) Sidebar() {
+	p.a.sidebarHead()
+	sidebarRows(func(press func(bool)) {
+		p.sidePress = press
+		ui.OnCleanup(func() { p.sidePress = nil })
+		p.sidebar()
+	})
+}
 
 func (p *mailPage) sidebar() {
 	c := ui.Current()
 	a := p.a
 	th := ui.Untrack(c.Theme)
-	a.sidebarHead()
 	p.sideBegin()
 	defer p.sideEnd()
 	a.sidebarScroll(func() {
 		compose := kit.SidebarItem(kit.SidebarItemOpts{OnClick: live.H(p.compose)}).Style(style.Gap(th.Space(2.5)))
-		compose.Children(func() {
+		compose.OnPress(p.sidePress).Children(func() {
 			kit.SidebarIcon(compose, "square-pen", false)
 			ui.Text(i18n.T("mail.compose"))
 		})
@@ -191,7 +197,7 @@ type sidebarSection string
 // saves Settings.SidebarOrder. The menu starts with the section's own items, if any.
 func (p *mailPage) sectionHead(head ui.Element, order []string, section string, items func(*ui.Menu)) {
 	i := slices.Index(order, section)
-	head.Drag(sidebarSection(section))
+	head.OnPress(p.sidePress).Drag(sidebarSection(section))
 	dragging := ui.NewSignal(false)
 	head.OnDragging(dragging.Set).Style(s.When(dragging, s.Opacity(0.4)))
 	// where a header dragged over this one would go: under it from above, else over it
@@ -537,6 +543,7 @@ func (p *mailPage) account(acc core.Account) {
 					p.folderRow(f, fOpen)
 				}
 			}}).Label(name + " · " + i18n.T("mail.other_folders"))
+		row.OnPress(p.sidePress)
 		p.dragTarget(row, mailTarget{
 			keys: func(d mailDrag) []string {
 				var keys []string
@@ -607,6 +614,8 @@ func (p *mailPage) folderRow(f sideFolder, open *bool) {
 	p.folderDrop(item, f, open)
 	if real {
 		p.sideStop(item, v)
+	} else {
+		item.OnPress(p.sidePress)
 	}
 	item.Children(func() {
 		kit.SidebarIcon(item, cmp.Or(folderIcons[f.Role], "folder"), on)
@@ -624,7 +633,7 @@ func (p *mailPage) folderRow(f sideFolder, open *bool) {
 				label = "mail.folder.collapse"
 			}
 			if real { // the row opens the folder; the chevron folds it
-				ch.OnClick(live.H(toggle)).Label(i18n.Tf(label, f.name))
+				ch.OnPress(p.sidePress).OnClick(live.H(toggle)).Label(i18n.Tf(label, f.name))
 			}
 		}
 	})
@@ -797,7 +806,7 @@ func (p *mailPage) accountLabelsNav(accID int64) {
 					}
 				})
 			}
-		}})
+		}}).OnPress(p.sidePress)
 }
 
 // mailDrag is one or more mail list rows being dragged onto a sidebar folder.
@@ -1269,9 +1278,9 @@ func (p *mailPage) newDraft(then func(core.Draft)) {
 	})
 }
 
-// sidebarHead is the top of either page's sidebar: the page switch. Search is
-// the title bar's field. On splitChrome platforms (Windows/Linux), the page
-// switch lives in the aligned Mica context bar above the sidebar.
+// Keep sidebarHead outside the list's live rebuild so a refresh between press
+// and release preserves the page switch click. On splitChrome platforms
+// (Windows/Linux), the switch lives in the context bar above the sidebar.
 func (a *App) sidebarHead() {
 	c := ui.Current()
 	if splitChrome() {

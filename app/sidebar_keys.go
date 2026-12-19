@@ -62,6 +62,7 @@ func (p *mailPage) sideStops() []core.View {
 
 // sideStop makes item, which opens v, a stop of the sidebar arrow keys.
 func (p *mailPage) sideStop(item ui.Element, v core.View) {
+	item.OnPress(p.sidePress)
 	p.side.rows[v] = item
 	kit.KeepFocus(item, sideRow{v}) // the sidebar is made anew as the view it opened loads
 	ui.OnCleanup(func() {

@@ -276,12 +276,14 @@ func (p *contactsPage) current() (core.Contact, bool) {
 	return ct, i >= 0
 }
 
-// Sidebar: the page switch and search, then the categories with their counts.
-func (p *contactsPage) Sidebar() { live.Page(p.sidebar) }
+// Sidebar: the page switch, then the categories with their counts.
+func (p *contactsPage) Sidebar() {
+	p.a.sidebarHead()
+	live.Page(p.sidebar)
+}
 
 func (p *contactsPage) sidebar() {
 	t := theme.Of()
-	p.a.sidebarHead()
 	p.a.sidebarScroll(func() {
 		for i, cat := range contactCats {
 			n := 0
