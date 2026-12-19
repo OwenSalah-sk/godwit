@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Chiedi a Wit",
   "settings_shortcuts_search_close": "Chiudi",
   "menu_format": "Formato",
-  "mail_action_move": "Sposta in"
+  "mail_action_move": "Sposta in",
+  "settings_account_parent": "Collegato a",
+  "settings_account_parent_none": "Nessuno",
+  "settings_account_parent_help": "Mostra questo account nella barra laterale come casella di un altro account",
+  "settings_account_parent_has_children": "Altri account sono collegati a questo, quindi resta al primo livello",
+  "error_account_parent": "Collega un account solo a un account di primo livello, con un solo livello."
 }

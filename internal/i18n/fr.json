@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Demander à Wit",
   "settings_shortcuts_search_close": "Fermer",
   "menu_format": "Format",
-  "mail_action_move": "Déplacer vers"
+  "mail_action_move": "Déplacer vers",
+  "settings_account_parent": "Rattaché à",
+  "settings_account_parent_none": "Aucun",
+  "settings_account_parent_help": "Afficher ce compte dans la barre latérale comme une boîte d’un autre compte",
+  "settings_account_parent_has_children": "D’autres comptes sont rattachés à celui-ci, il reste donc au premier niveau",
+  "error_account_parent": "Rattachez un compte uniquement à un compte de premier niveau, sur un seul niveau."
 }

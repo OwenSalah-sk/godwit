@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Perguntar ao Wit",
   "settings_shortcuts_search_close": "Fechar",
   "menu_format": "Formatar",
-  "mail_action_move": "Mover para"
+  "mail_action_move": "Mover para",
+  "settings_account_parent": "Vinculada a",
+  "settings_account_parent_none": "Nenhuma",
+  "settings_account_parent_help": "Mostrar esta conta na barra lateral como uma caixa de outra conta",
+  "settings_account_parent_has_children": "Outras contas estão vinculadas a esta, então ela fica no nível superior",
+  "error_account_parent": "Vincule uma conta apenas a uma conta de nível superior, com um só nível."
 }

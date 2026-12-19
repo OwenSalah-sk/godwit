@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Wit vragen",
   "settings_shortcuts_search_close": "Sluiten",
   "menu_format": "Opmaak",
-  "mail_action_move": "Verplaats naar"
+  "mail_action_move": "Verplaats naar",
+  "settings_account_parent": "Gekoppeld aan",
+  "settings_account_parent_none": "Geen",
+  "settings_account_parent_help": "Dit account in de zijbalk tonen als postvak van een ander account",
+  "settings_account_parent_has_children": "Andere accounts zijn aan dit account gekoppeld, dus het blijft bovenaan",
+  "error_account_parent": "Koppel een account alleen aan een hoofdaccount, één niveau diep."
 }

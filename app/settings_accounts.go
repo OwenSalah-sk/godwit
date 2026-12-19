@@ -583,6 +583,9 @@ func (p *settingsPage) accountView(acc core.Account) {
 			return ui.Element{}
 		}),
 	}
+	if !isArchive(acc) { // attached to another account's sidebar row (ADR 0066)
+		basic = append(basic, func() { p.parentRow(acc) })
+	}
 	if !isArchive(acc) { // never the default
 		basic = append(basic, func() {
 			on := !a.settings.NotifyNewMailDisabledAccounts[acc.ID]
@@ -1680,4 +1683,49 @@ func (p *settingsPage) mailboxSection(id int64) {
 		rows = []func(){role(0), role(1), role(2), role(3), role(4)}
 	}
 	settingsSection(i18n.T("settings.account.mailbox"), i18n.T("settings.account.mailbox.help"), rows...)
+}
+
+// parentOptions are the accounts acc can be attached to (ADR 0066): none,
+// or a top-level mail account other than itself; an account others are
+// attached to stays top-level, so it has only none (and its own parent,
+// should one be stored).
+func parentOptions(accs []core.Account, acc core.Account) []kit.Option[int64] {
+	opts := []kit.Option[int64]{{Value: 0, Label: i18n.T("settings.account.parent.none")}}
+	hasChildren := len(attachedTo(accs, acc.ID)) > 0
+	for _, o := range accs {
+		if o.ID == acc.ID || isArchive(o) || (o.ParentID != 0 || hasChildren) && o.ID != acc.ParentID {
+			continue
+		}
+		opts = append(opts, kit.Option[int64]{Value: o.ID, Label: accountName(o)})
+	}
+	return opts
+}
+
+// parentRow is the account's 附属于 setting: the account whose mailbox it
+// is shown as in the sidebar.
+func (p *settingsPage) parentRow(acc core.Account) {
+	help := i18n.T("settings.account.parent.help")
+	if len(attachedTo(p.a.accounts, acc.ID)) > 0 {
+		help = i18n.T("settings.account.parent.has_children")
+	}
+	settingRow(i18n.T("settings.account.parent"), help, func() ui.Element {
+		sel := acc.ParentID
+		field := settingSelect(i18n.T("settings.account.parent"), &sel, parentOptions(p.a.accounts, acc))
+		field.OnChange(func() {
+			live.Sync()
+			defer live.Bump()
+			p.setParent(acc.ID, sel)
+		})
+		return field
+	})
+}
+
+// setParent attaches the account to parent (0: detaches it).
+func (p *settingsPage) setParent(id, parent int64) {
+	for i := range p.a.accounts {
+		if p.a.accounts[i].ID == id {
+			p.a.accounts[i].ParentID = parent
+		}
+	}
+	p.patch(id, core.AccountPatch{ParentID: &parent}, nil)
 }

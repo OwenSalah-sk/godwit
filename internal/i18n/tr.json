@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Wit'e sor",
   "settings_shortcuts_search_close": "Kapat",
   "menu_format": "Biçim",
-  "mail_action_move": "Taşı"
+  "mail_action_move": "Taşı",
+  "settings_account_parent": "Bağlı olduğu hesap",
+  "settings_account_parent_none": "Yok",
+  "settings_account_parent_help": "Bu hesabı kenar çubuğunda başka bir hesabın posta kutusu olarak göster",
+  "settings_account_parent_has_children": "Bu hesaba başka hesaplar bağlı, bu yüzden en üst düzeyde kalır",
+  "error_account_parent": "Bir hesap yalnızca üst düzey bir posta hesabına, tek düzey olarak bağlanabilir."
 }

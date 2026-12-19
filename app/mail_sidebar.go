@@ -141,16 +141,10 @@ func (p *mailPage) sidebar() {
 		})
 		ui.Box().Style(style.Height(th.Space(2)))
 		p.navItem("inbox", i18n.T("mail.unified.inbox"), core.View{Unified: "inbox"}, p.inboxUnread())
-		for _, acc := range a.accounts {
-			if !isArchive(acc) {
-				if f, ok := p.inboxFolder(acc.ID); ok {
-					p.inboxAccountRow(acc, f)
-					for _, i := range a.mailboxIdentities(acc.ID) { // its identities' mailboxes, one step in (ADR 0052)
-						p.mailboxRow(acc, i, 8)
-					}
-					p.simpleLoginRows(acc, 8)
-					p.appleRelayRows(acc, 8) // Apple's private relay (ADR 0058)
-				}
+		for _, acc := range topAccounts(a.accounts) {
+			p.inboxRows(acc, 4)
+			for _, child := range childAccounts(a.accounts, acc.ID) { // attached accounts, one step in (ADR 0066)
+				p.inboxRows(child, 8)
 			}
 		}
 		p.navItem("star", i18n.T("mail.unified.starred"), core.View{Unified: "starred"}, 0)
@@ -289,8 +283,8 @@ func (p *mailPage) accountsNav() ui.Element {
 		head = kit.SidebarItem(kit.SidebarItemOpts{Muted: true, Open: live.Sig(&p.accountsOpen),
 			Title: func() { ui.Text(i18n.T("mail.other_folders")).Style(style.SingleLine(true), style.Shrink(1)) },
 			Group: func() {
-				for _, acc := range a.accounts {
-					p.account(acc)
+				for _, acc := range topAccounts(a.accounts) {
+					p.account(acc, 0)
 				}
 			}})
 		p.dragTarget(head, mailTarget{
@@ -319,6 +313,59 @@ func (p *mailPage) inboxFolder(accID int64) (core.Folder, bool) {
 		}
 	}
 	return core.Folder{}, false
+}
+
+// topAccounts are the accounts attached to none (ADR 0066), or to one no
+// longer there, in the accounts' order.
+func topAccounts(accs []core.Account) []core.Account {
+	var out []core.Account
+	for _, acc := range accs {
+		if acc.ParentID == 0 || !slices.ContainsFunc(accs, func(p core.Account) bool { return p.ID == acc.ParentID && p.ParentID == 0 }) {
+			out = append(out, acc)
+		}
+	}
+	return out
+}
+
+// childAccounts are the accounts the sidebar nests under account id, in
+// the accounts' order (Account.Position): those attached to it, when it is
+// top-level itself. A deeper chain, which UpdateAccount refuses but a
+// database may hold, nests nothing, so topAccounts shows each account once.
+func childAccounts(accs []core.Account, id int64) []core.Account {
+	if !slices.ContainsFunc(accs, func(p core.Account) bool { return p.ID == id && p.ParentID == 0 }) {
+		return nil
+	}
+	return attachedTo(accs, id)
+}
+
+// attachedTo are the accounts whose ParentID is id, however deep.
+func attachedTo(accs []core.Account, id int64) []core.Account {
+	var out []core.Account
+	for _, acc := range accs {
+		if acc.ParentID == id && acc.ID != id {
+			out = append(out, acc)
+		}
+	}
+	return out
+}
+
+// inboxRows are a mail account's inbox under All Inboxes, indent steps in,
+// once its folders are loaded, and the mailboxes under that inbox one step
+// further in.
+func (p *mailPage) inboxRows(acc core.Account, indent float32) {
+	if isArchive(acc) {
+		return
+	}
+	f, ok := p.inboxFolder(acc.ID)
+	if !ok {
+		return
+	}
+	p.inboxAccountRow(acc, f, indent)
+	for _, i := range p.a.mailboxIdentities(acc.ID) { // its identities' mailboxes (ADR 0052)
+		p.mailboxRow(acc, i, indent+4)
+	}
+	p.simpleLoginRows(acc, indent+4)
+	p.appleRelayRows(acc, indent+4) // Apple's private relay (ADR 0058)
 }
 
 // simpleLoginName is how the sidebar names a row of the SimpleLogin
@@ -424,14 +471,15 @@ func (p *mailPage) mailboxRow(acc core.Account, i core.Identity, indent float32)
 	})
 }
 
-// inboxAccountRow is an account's inbox listed directly under All Inboxes.
-func (p *mailPage) inboxAccountRow(acc core.Account, f core.Folder) {
+// inboxAccountRow is an account's inbox listed under All Inboxes, indent
+// steps in.
+func (p *mailPage) inboxAccountRow(acc core.Account, f core.Folder, indent float32) {
 	t := theme.Of()
 	name := accountName(acc)
 	v := core.View{FolderID: f.ID}
 	on := p.viewShown(v)
 	item := kit.SidebarItem(kit.SidebarItemOpts{
-		Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 4,
+		Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: indent,
 		OnClick: func() { defer live.Bump(); p.a.navigate(Route{Page: PageMail, View: v}) },
 	}).Label(name + " · " + i18n.T("mail.folder.inbox"))
 	p.folderDrop(item, sideFolder{Folder: f}, nil)
@@ -507,18 +555,29 @@ func (p *mailPage) viewShown(v core.View) bool {
 
 // account is an account's foldable row under Other folders, its provider's mark
 // (badged while its sync is in trouble) and name over its folders (excluding
-// inbox for mail accounts, whose inboxes sit directly under All Inboxes).
-func (p *mailPage) account(acc core.Account) {
+// inbox for mail accounts, whose inboxes sit directly under All Inboxes),
+// indent steps in. The accounts attached to it (ADR 0066) follow its
+// folders, each foldable the same way one step further in; folded, it
+// counts their unread.
+func (p *mailPage) account(acc core.Account, indent float32) {
 	c := ui.Current()
 	t := theme.Of()
 	name := accountName(acc)
 	_, hasInbox := p.inboxFolder(acc.ID)
 	hideInbox := !isArchive(acc) && hasInbox
+	var children []core.Account
+	if indent == 0 {
+		children = childAccounts(p.a.accounts, acc.ID)
+	}
 	open := p.accountOpen(acc.ID)
+	count := ""
+	if n := p.childrenUnread(children); !*open && n > 0 {
+		count = strconv.Itoa(n)
+	}
 	accKey := springAccountKey(acc.ID)
 	wrap := ui.Column().Style(style.Width(style.Fill), style.Gap(ui.Untrack(c.Theme).Space(0.5)))
 	wrap.Children(func() {
-		row := kit.SidebarItem(kit.SidebarItemOpts{Open: live.Sig(open),
+		row := kit.SidebarItem(kit.SidebarItemOpts{Open: live.Sig(open), Indent: indent, Count: count,
 			Title: func() {
 				p.a.accountMark(acc) // as in the settings sidebar
 				ui.Text(name).Style(style.SingleLine(true), style.Shrink(1), style.TextColor(t.Foreground))
@@ -530,7 +589,7 @@ func (p *mailPage) account(acc core.Account) {
 						continue
 					}
 					if f.Role == "drafts" {
-						p.accountLabelsNav(acc.ID)
+						p.accountLabelsNav(acc.ID, indent)
 					}
 					if hide != "" && strings.HasPrefix(f.key, hide) {
 						continue
@@ -540,7 +599,11 @@ func (p *mailPage) account(acc core.Account) {
 					if f.kids && !*fOpen {
 						hide = f.key + "\x00"
 					}
+					f.depth += int(indent / 4)
 					p.folderRow(f, fOpen)
+				}
+				for _, child := range children {
+					p.account(child, indent+4)
 				}
 			}}).Label(name + " · " + i18n.T("mail.other_folders"))
 		row.OnPress(p.sidePress)
@@ -565,6 +628,21 @@ func (p *mailPage) account(acc core.Account) {
 		row.ContextMenu(func(m *ui.Menu) { p.accountItems(m, acc, 0) })
 	})
 	p.saveAccountOpen(acc.ID)
+}
+
+// childrenUnread is the unread of attached accounts' folder rows, inboxes
+// included, junk and trash aside. Folders with no row (Gmail's All Mail) and
+// Starred hold mail the other rows count already, so they count nothing.
+func (p *mailPage) childrenUnread(children []core.Account) int {
+	n := 0
+	for _, acc := range children {
+		for _, f := range sidebarFolders(acc.ID, p.folders[acc.ID]) {
+			if f.Role != "junk" && f.Role != "trash" && f.Role != "flagged" {
+				n += f.Unread
+			}
+		}
+	}
+	return n
 }
 
 // accountItems are a sidebar menu's account entries: sync it now, or edit it
@@ -767,7 +845,7 @@ func (p *mailPage) accountLabelsOpen(id int64) *bool {
 
 // accountLabelsNav is an account's foldable label group in the sidebar, placed
 // between flagged and drafts.
-func (p *mailPage) accountLabelsNav(accID int64) {
+func (p *mailPage) accountLabelsNav(accID int64, indent float32) {
 	labels := p.a.AccountLabels(accID)
 	hasLabels := slices.ContainsFunc(labels, func(l core.Label) bool { return l.Count > 0 })
 	viewInAccount := p.a.route.Page == PageMail && p.a.route.View.AccountID == accID && p.a.route.View.LabelID != 0
@@ -784,7 +862,7 @@ func (p *mailPage) accountLabelsNav(accID int64) {
 	if !*open && totalUnread > 0 {
 		count = strconv.Itoa(totalUnread)
 	}
-	kit.SidebarItem(kit.SidebarItemOpts{Open: live.Sig(open), Indent: 4, Count: count,
+	kit.SidebarItem(kit.SidebarItemOpts{Open: live.Sig(open), Indent: 4 + indent, Count: count,
 		Title: func() {
 			ui.Icon(icons.Get("tag")).Style(style.Width(theme.Icon), style.Height(theme.Icon)).Style(style.NoShrink(true), style.TextColor(t.Muted))
 			ui.Text(i18n.T("mail.labels")).Style(style.TextColor(t.Muted), style.SingleLine(true), style.Shrink(1))
@@ -796,7 +874,7 @@ func (p *mailPage) accountLabelsNav(accID int64) {
 				}
 				v := core.View{AccountID: accID, LabelID: l.ID}
 				on := p.viewShown(v)
-				item := kit.SidebarItem(kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 8, OnClick: func() { defer live.Bump(); p.a.navigate(Route{Page: PageMail, View: v}) }})
+				item := kit.SidebarItem(kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 8 + indent, OnClick: func() { defer live.Bump(); p.a.navigate(Route{Page: PageMail, View: v}) }})
 				p.sideStop(item, v)
 				item.Children(func() {
 					ui.Icon(icons.Get("label-"+l.Icon)).Style(style.Width(theme.Icon), style.Height(theme.Icon)).Style(style.TextColor(t.Label(l.Color).Text))

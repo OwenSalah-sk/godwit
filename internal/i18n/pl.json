@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Zapytaj Wit",
   "settings_shortcuts_search_close": "Zamknij",
   "menu_format": "Format",
-  "mail_action_move": "Przenieś do"
+  "mail_action_move": "Przenieś do",
+  "settings_account_parent": "Przypisane do",
+  "settings_account_parent_none": "Brak",
+  "settings_account_parent_help": "Pokaż to konto na pasku bocznym jako skrzynkę innego konta",
+  "settings_account_parent_has_children": "Inne konta są przypisane do tego, więc zostaje na najwyższym poziomie",
+  "error_account_parent": "Konto można przypisać tylko do konta najwyższego poziomu, na jeden poziom."
 }

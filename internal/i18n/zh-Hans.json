@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "问 Wit",
   "settings_shortcuts_search_close": "关闭搜索",
   "menu_format": "格式",
-  "mail_action_move": "移到"
+  "mail_action_move": "移到",
+  "settings_account_parent": "附属于",
+  "settings_account_parent_none": "无",
+  "settings_account_parent_help": "在侧栏中作为另一个账户的邮箱显示",
+  "settings_account_parent_has_children": "已有其他账户附属于此账户，所以它保持在顶层",
+  "error_account_parent": "账户只能附属于顶层邮件账户，且只有一层。"
 }

@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Спросить Wit",
   "settings_shortcuts_search_close": "Закрыть",
   "menu_format": "Формат",
-  "mail_action_move": "Переместить в"
+  "mail_action_move": "Переместить в",
+  "settings_account_parent": "Привязан к",
+  "settings_account_parent_none": "Нет",
+  "settings_account_parent_help": "Показывать этот аккаунт на боковой панели как ящик другого аккаунта",
+  "settings_account_parent_has_children": "К этому аккаунту привязаны другие, поэтому он остаётся на верхнем уровне",
+  "error_account_parent": "Аккаунт можно привязать только к аккаунту верхнего уровня, на один уровень."
 }

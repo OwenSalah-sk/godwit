@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Wit に聞く",
   "settings_shortcuts_search_close": "閉じる",
   "menu_format": "フォーマット",
-  "mail_action_move": "移動"
+  "mail_action_move": "移動",
+  "settings_account_parent": "所属先",
+  "settings_account_parent_none": "なし",
+  "settings_account_parent_help": "このアカウントをサイドバーで別のアカウントのメールボックスとして表示します",
+  "settings_account_parent_has_children": "ほかのアカウントがこのアカウントに所属しているため、最上位のままです",
+  "error_account_parent": "アカウントは最上位のメールアカウントにのみ、1 階層だけ所属できます。"
 }

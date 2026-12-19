@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Wit fragen",
   "settings_shortcuts_search_close": "Schließen",
   "menu_format": "Format",
-  "mail_action_move": "Verschieben nach"
+  "mail_action_move": "Verschieben nach",
+  "settings_account_parent": "Zugeordnet zu",
+  "settings_account_parent_none": "Keinem",
+  "settings_account_parent_help": "Dieses Konto in der Seitenleiste als Postfach eines anderen Kontos zeigen",
+  "settings_account_parent_has_children": "Andere Konten sind diesem zugeordnet, daher bleibt es oben",
+  "error_account_parent": "Ein Konto lässt sich nur einem Hauptkonto zuordnen, eine Ebene tief."
 }

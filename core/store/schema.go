@@ -1166,6 +1166,11 @@ var Migrations = [][]string{{
 	// A cursor commit checks for flags hidden by pending writes. Keep this
 	// proportional to the queue still to push, independent of op history.
 	`CREATE INDEX ops_pending_flags ON ops(account_id, message_id) WHERE kind = 'flags' AND state = 'pending'`,
+}, {
+	// An attached account (ADR 0066): the account it is shown under in the
+	// sidebar, one level deep. NULL: a top-level account; removing the parent
+	// makes its children top-level again.
+	`ALTER TABLE accounts ADD COLUMN parent_id INTEGER REFERENCES accounts(id) ON DELETE SET NULL`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

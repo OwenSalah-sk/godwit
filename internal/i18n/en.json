@@ -4721,5 +4721,10 @@
   "settings_shortcuts_search_ask": "Ask Wit",
   "settings_shortcuts_search_close": "Close",
   "menu_format": "Format",
-  "mail_action_move": "Move to"
+  "mail_action_move": "Move to",
+  "settings_account_parent": "Attached to",
+  "settings_account_parent_none": "None",
+  "settings_account_parent_help": "Show this account in the sidebar as a mailbox of another account",
+  "settings_account_parent_has_children": "Other accounts are attached to this one, so it stays at the top",
+  "error_account_parent": "Attach an account only to a top-level mail account, one level deep."
 }

@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "問 Wit",
   "settings_shortcuts_search_close": "關閉搜尋",
   "menu_format": "格式",
-  "mail_action_move": "移到"
+  "mail_action_move": "移到",
+  "settings_account_parent": "附屬於",
+  "settings_account_parent_none": "無",
+  "settings_account_parent_help": "在側欄中作為另一個帳號的信箱顯示",
+  "settings_account_parent_has_children": "已有其他帳號附屬於此帳號，所以它保持在頂層",
+  "error_account_parent": "帳號只能附屬於頂層郵件帳號，且只有一層。"
 }

@@ -2730,5 +2730,10 @@
   "settings_shortcuts_search_ask": "Hỏi Wit",
   "settings_shortcuts_search_close": "Đóng",
   "menu_format": "Định dạng",
-  "mail_action_move": "Di chuyển tới"
+  "mail_action_move": "Di chuyển tới",
+  "settings_account_parent": "Gắn với",
+  "settings_account_parent_none": "Không",
+  "settings_account_parent_help": "Hiển thị tài khoản này ở thanh bên như một hộp thư của tài khoản khác",
+  "settings_account_parent_has_children": "Đã có tài khoản khác gắn với tài khoản này, nên nó ở cấp trên cùng",
+  "error_account_parent": "Chỉ gắn một tài khoản với tài khoản thư cấp trên cùng, một cấp."
 }

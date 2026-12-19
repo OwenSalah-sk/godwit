@@ -446,7 +446,10 @@ func TestReaderThreadDigest(t *testing.T) {
 	h.see("等你处理")
 	h.see("Reply to Carol")
 	h.see("基于 2 封往来")
-	if h.tt.HasText("PROGRESS") || h.tt.HasText("999") || h.tt.HasText("mail id") {
+	// Not HasText("999"): a web view's stand-in label is its address, which
+	// can hold 999 (kit.StandInLabel).
+	cite := slices.ContainsFunc(h.tt.Texts(), func(s string) bool { return strings.Contains(s, "999") && !strings.HasPrefix(s, "web view ") })
+	if h.tt.HasText("PROGRESS") || cite || h.tt.HasText("mail id") {
 		t.Fatalf("the digest shows as written: %q", h.tt.Texts())
 	}
 	if r.open[msgs[0].ID] {
