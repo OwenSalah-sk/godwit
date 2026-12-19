@@ -47,6 +47,31 @@ func newLabelsView(a *App) *labelsView {
 	return &labelsView{a: a, days: 30}
 }
 
+// The list already follows the labels in reorderList, and the fields and
+// preview follow edits directly. Only include values read when building the
+// page, including the selected icon and the name in the delete prompt.
+type labelPageKey struct {
+	theme                                 *ui.Theme
+	locale, display, icon, deleting       string
+	model, auto, started, dialog, confirm bool
+	days, mode, total, pending            int
+	editID                                int64
+}
+
+func (v *labelsView) pageKey(p *settingsPage, th *ui.Theme) labelPageKey {
+	k := labelPageKey{
+		theme: th, locale: i18n.Locale(), display: p.st.LabelDisplay,
+		model: v.a.taskModels["labels"], auto: p.st.AutoLabel,
+		days: v.days, mode: v.mode, started: v.started, total: v.total, pending: v.pending,
+		dialog: v.dlg, confirm: v.confirm, editID: v.editID, icon: v.icon,
+	}
+	if v.confirm {
+		l, _ := v.a.label(v.editID)
+		k.deleting = l.Name
+	}
+	return k
+}
+
 func (v *labelsView) view(p *settingsPage) {
 	live.Prepare(p.syncSettings) // what the controls change
 	a := v.a
@@ -292,7 +317,8 @@ func (v *labelsView) dialog() {
 								Label(name).Checked(on).Style(s.Height(theme.LabelIconCell)).Style(s.Grow(1)).Style(s.Radius(t.Radius.Lg)).Style(s.Justify(s.Center)).Style(s.Align(s.Center)).
 								Style(s.TextColor(t.Foreground))
 							if on {
-								cell.Style(s.Background(t.Label(v.color).Fill)).Style(s.TextColor(t.Label(v.color).Text))
+								cell.Style(s.Background(live.F(func() s.Color { return t.Label(v.color).Fill }))).
+									Style(s.TextColor(live.F(func() s.Color { return t.Label(v.color).Text })))
 							}
 							cell.Children(func() { ui.Icon(icons.Get("label-"+name)).Style(s.Width(theme.IconLg), s.Height(theme.IconLg)) })
 						}
@@ -312,8 +338,12 @@ func (v *labelsView) dialog() {
 		return
 	}
 	l, _ := a.label(v.editID)
+	desc := live.F(func() string {
+		current, _ := a.label(v.editID)
+		return i18n.Tf("settings.labels.delete.confirm.help", current.Count)
+	})
 	kit.Dialog(live.Sig(&v.confirm), i18n.Tf("settings.labels.delete.confirm", l.Name),
-		kit.DialogOpts{Size: kit.DialogSm, Alert: true, Desc: i18n.Tf("settings.labels.delete.confirm.help", l.Count), Close: i18n.T("common.close")}, nil, func() {
+		kit.DialogOpts{Size: kit.DialogSm, Alert: true, DescText: desc, Close: i18n.T("common.close")}, nil, func() {
 			kit.Button(i18n.T("common.cancel"), kit.ButtonOpts{Variant: kit.Outline}).OnClick(func() { defer live.Bump(); v.confirm = false })
 			kit.Button(i18n.T("common.delete"), kit.ButtonOpts{Variant: kit.Ghost, Tone: kit.ToneDanger}).OnClick(func() {
 				defer live.Bump()

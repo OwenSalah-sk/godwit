@@ -316,7 +316,19 @@ func (p *settingsPage) Content() {
 	c := ui.Current()
 	th := ui.Untrack(c.Theme)
 	kit.Panel(panelRadius()).Style(style.Grow(1)).Children(func() {
-		live.Page(func() { p.content(th) })
+		// Most sections still need a rebuild on every page change. Labels
+		// follows only its own controls; a mail refresh must not replace a
+		// button between pointer down and up.
+		type key struct {
+			revision uint64
+			labels   labelPageKey
+		}
+		live.PageOn(func() key {
+			if sec, _ := p.section(); sec == "labels" {
+				return key{labels: p.labels.pageKey(p, c.Theme())}
+			}
+			return key{revision: ui.Untrack(live.Rev)}
+		}, func(key) { p.content(th) })
 	})
 	p.dialogView()
 	live.Show(func() bool { sec, _ := p.section(); return sec == "models" }, p.models.dialog)
@@ -572,7 +584,9 @@ func reorderList[T any, K comparable](items func() []T, key func(T) K, label fun
 	// NoShrink: as high as its rows, the page scrolling rather than the list.
 	return kit.ReorderList(live.F(items), key, func(it T, _ ui.ListRow) {
 		k := key(it)
-		live.On(func() string { x, i, n := at(k); return fmt.Sprint(i, n, x) }, func(string) {
+		// Quote fields: moving a word between a label's name and description
+		// must update the row and its edit handler too.
+		live.On(func() string { x, i, n := at(k); return fmt.Sprintf("%d %d %#v", i, n, x) }, func(string) {
 			if x, i, n := at(k); i >= 0 {
 				row(x, i, n)
 			}
