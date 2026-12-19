@@ -161,6 +161,7 @@ type Service struct {
 	editMu     sync.Mutex                  // local changes (SetFlags, Move, Delete, drafts, Send) read then write
 	ruleRunMu  sync.Mutex                  // one rule run at a time (runRule): the consumer, a retry, a run over existing mail
 
+	outboxLocks sync.Map // account ID → 1-slot semaphore, independent of the receive lock
 	workersMu   sync.Mutex
 	workers     map[int64]*worker
 	closed      bool

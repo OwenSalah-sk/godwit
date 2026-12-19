@@ -79,6 +79,7 @@ type worker struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	wake   chan struct{} // buffered 1: a local change asks for a sync
+	send   chan struct{} // deadlines and enqueue wake the independent sender
 	full   atomic.Bool   // 全量请求不随普通唤醒被节流消费而丢失。
 	redial atomic.Bool   // server, protocol, or credentials changed: tear down Watch and re-dial
 	fullAt atomic.Int64  // when a sync of every folder last ended, Unix nanoseconds; 0 for none yet
@@ -100,14 +101,21 @@ func (s *Service) startWorker(id int64) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &worker{ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1)}
+	w := &worker{ctx: ctx, cancel: cancel, done: make(chan struct{}), wake: make(chan struct{}, 1), send: make(chan struct{}, 1)}
 	if s.workers == nil {
 		s.workers = map[int64]*worker{}
 	}
 	s.workers[id] = w
 	go func() {
 		defer close(w.done)
+		senderDone := make(chan struct{})
+		go func() {
+			defer close(senderDone)
+			s.runSender(ctx, id, w)
+		}()
 		s.runWorker(ctx, id, w)
+		cancel()
+		<-senderDone
 		s.workersMu.Lock()
 		if w.stopTimer != nil {
 			w.stopTimer() // ctx is done: none is set again
@@ -117,6 +125,35 @@ func (s *Service) startWorker(id int64) {
 			beforeWorkerExit()
 		}
 	}()
+}
+
+// runSender submits queued Graph/SMTP mail independently of the receive
+// connection. The regular sync still reconciles uncertain items and files SMTP
+// copies. Both routes use the same outbox lock and durable state transitions.
+func (s *Service) runSender(ctx context.Context, id int64, w *worker) {
+	for ctx.Err() == nil {
+		// OutboxChanged and smtp_reauth describe send failures. SyncFailed
+		// would incorrectly end the UI's progress for a concurrent receive.
+		if err := s.processOutbox(ctx, nil, id, false); err != nil && ctx.Err() == nil {
+			slog.Warn("outbox processing failed", "account", id, "kind", conn.Classify(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-w.send:
+		}
+	}
+}
+
+func (s *Service) wakeSender(id int64) {
+	s.workersMu.Lock()
+	defer s.workersMu.Unlock()
+	if w := s.workers[id]; w != nil {
+		select {
+		case w.send <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // stopWorker stops the account's worker, if any, and waits for it to exit. The
@@ -225,6 +262,12 @@ func (s *Service) armWorker(id int64, w *worker) {
 		s.workersMu.Lock()
 		if w.ctx.Err() == nil {
 			now := c.Now()
+			if due := w.due[wakeOutbox]; !due.IsZero() && !due.After(now) {
+				select {
+				case w.send <- struct{}{}:
+				default:
+				}
+			}
 			for i, t := range w.due {
 				if !t.After(now) {
 					w.due[i] = time.Time{}

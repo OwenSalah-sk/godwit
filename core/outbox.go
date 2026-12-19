@@ -222,10 +222,17 @@ func (s *Service) ResolveOutbox(ctx context.Context, id int64, action string) er
 		}
 		return fmt.Errorf("outbox item %d not found", id)
 	}
-	if err := s.bind(ctx, store.Int(rows.Values[0][0])); err != nil {
+	accountID := store.Int(rows.Values[0][0])
+	if err := s.bind(ctx, accountID); err != nil {
 		return err
 	}
-	unlock, err := s.lockAccount(ctx, store.Int(rows.Values[0][0])) // never while a sync is handling the item
+	// A retry competes with both send paths, not with incoming mail.
+	retry := action == "resend" || action == "retry_now"
+	lock := s.lockAccount
+	if retry {
+		lock = s.lockOutbox
+	}
+	unlock, err := lock(ctx, accountID)
 	if err != nil {
 		return err
 	}
@@ -290,8 +297,11 @@ func (s *Service) ResolveOutbox(ctx context.Context, id int64, action string) er
 		}
 		s.removeDraftDir(o.draftID)
 	}
-	s.bus.Publish(events.Event{Type: events.OutboxChanged, AccountID: store.Int(rows.Values[0][0])})
-	s.wakeWorker(store.Int(rows.Values[0][0]))
+	s.bus.Publish(events.Event{Type: events.OutboxChanged, AccountID: accountID})
+	if retry {
+		s.wakeSender(accountID)
+	}
+	s.wakeWorker(accountID)
 	return nil
 }
 
@@ -331,6 +341,18 @@ type outboxRow struct {
 	nextAttempt        int64 // unix ms of the next retry (0: none)
 }
 
+// lockOutbox serializes the two send paths and explicit retry decisions.
+func (s *Service) lockOutbox(ctx context.Context, accountID int64) (func(), error) {
+	lock, _ := s.outboxLocks.LoadOrStore(accountID, make(chan struct{}, 1))
+	sem := lock.(chan struct{})
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // processOutbox sends the account's queued messages through its sending
 // backend and has recv file sent ones into the Sent folder, unless the sending
 // backend saves them itself. Every state change is written before the network
@@ -340,13 +362,35 @@ type outboxRow struct {
 // returned, and so is a refused login, which stops the round and pauses the
 // account's outbox (smtp_reauth).
 func (s *Service) processOutbox(ctx context.Context, recv backend.Receiver, accountID int64, explicit bool) error {
+	unlock, err := s.lockOutbox(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// Recheck after waiting: another sender may have just paused the account.
+	allowed, err := s.checkSMTP(ctx, accountID, false)
+	if err != nil || !allowed {
+		return err
+	}
+	// Only a sender that can handle this account may replace the timer.
+	// Check before the due-item query: even an empty round arms future sends.
+	var acc Account
+	if recv == nil {
+		acc, err = s.account(ctx, accountID)
+		if err != nil {
+			return err
+		}
+		if acc.Status != "ok" || (acc.Sending.Protocol != auth.Graph && acc.Sending.Protocol != auth.SMTP && acc.Sending.Protocol != "") {
+			return nil
+		}
+	}
 	start := s.clk().Now().UnixMilli()
 	defer s.wakeForOutbox(ctx, accountID, start)
 	// A queued item waits for its undo window and its retry time.
 	rows, err := s.db.Query(ctx, `SELECT id, message_id_hdr, raw_path, rcpts, state, draft_id, attempts,
 		COALESCE(send_after, created_at * 1000), IFNULL(next_attempt_at, 0) FROM outbox
-		WHERE account_id = ? AND (state IN ('sent', 'send_uncertain', 'archive_uncertain')
-		OR state = 'queued' AND IFNULL(send_after, 0) <= ? AND IFNULL(next_attempt_at, 0) <= ?) ORDER BY id`, accountID, start, start)
+		WHERE account_id = ? AND ((? AND state IN ('sent', 'send_uncertain', 'archive_uncertain'))
+		OR state = 'queued' AND IFNULL(send_after, 0) <= ? AND IFNULL(next_attempt_at, 0) <= ?) ORDER BY id`, accountID, recv != nil, start, start)
 	if err != nil || len(rows.Values) == 0 {
 		return err
 	}
@@ -354,9 +398,11 @@ func (s *Service) processOutbox(ctx context.Context, recv backend.Receiver, acco
 	// Writes after a network action use wctx: a cancelled sync must still record
 	// what happened, or the item would stay in sending/archiving.
 	wctx := context.WithoutCancel(ctx)
-	acc, err := s.account(ctx, accountID)
-	if err != nil {
-		return err
+	if recv != nil {
+		acc, err = s.account(ctx, accountID)
+		if err != nil {
+			return err
+		}
 	}
 	sa := &sendAuth{s: s, acc: acc}
 	// Before a sync stored any folder, whether there is a Sent folder is not
@@ -368,9 +414,12 @@ func (s *Service) processOutbox(ctx context.Context, recv backend.Receiver, acco
 	if known {
 		sa.sent = &sent
 	}
-	keep, err := s.localSent(ctx, accountID)
-	if err != nil {
-		return err
+	var keep func(context.Context, []byte) error
+	if recv != nil {
+		keep, err = s.localSent(ctx, accountID)
+		if err != nil {
+			return err
+		}
 	}
 	for _, r := range rows.Values {
 		if ctx.Err() != nil {
@@ -439,6 +488,11 @@ func (s *Service) processOutbox(ctx context.Context, recv backend.Receiver, acco
 				saves = snd.SavesSent()
 			} else if o.state == "sent" && acc.Sending.Protocol != auth.JMAP {
 				saves = sa.sender().SavesSent()
+			}
+			if recv == nil && !saves {
+				// SMTP accepted it. Only the receive worker can append the sent copy.
+				s.wakeWorker(accountID)
+				continue
 			}
 			if !known && !saves {
 				continue

@@ -91,6 +91,25 @@ func TestSendThroughGraphWhenSMTPAuthDisabled(t *testing.T) {
 	assert.Equal(t, auths, e.smtp.AuthAttempts(), "the account now sends through Graph without trying SMTP")
 }
 
+func TestIndependentGraphSendWhileSyncOwnsAccount(t *testing.T) {
+	e := newGraphEnv(t)
+	e.oa.GrantScope("Mail.Send offline_access")
+	e.add(t)
+	_, err := e.s.db.Execute(bg, "UPDATE accounts SET send_protocol='graph' WHERE id=?", e.acc.ID)
+	require.NoError(t, err)
+	e.sendNew(t)
+	unlock, err := e.s.lockAccount(bg, e.acc.ID)
+	require.NoError(t, err)
+	defer unlock()
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() { assert.NoError(t, e.s.processOutbox(t.Context(), nil, e.acc.ID, false)) })
+	}
+	wg.Wait()
+	require.Len(t, e.graphSent(), 1)
+	require.Equal(t, "done", e.state(t))
+}
+
 func TestGraphWithoutConsentPausesOutbox(t *testing.T) {
 	e := newGraphEnv(t)
 	e.add(t)

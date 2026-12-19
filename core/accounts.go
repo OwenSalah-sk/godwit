@@ -675,6 +675,7 @@ func (s *Service) RemoveAccount(ctx context.Context, id int64) error {
 	if _, err := s.db.DurableExecute(ctx, "DELETE FROM accounts WHERE id = ?", id); err != nil { // cascades to its address book
 		return err
 	}
+	s.outboxLocks.Delete(id) // both workers and explicit calls have stopped
 	// The account's row goes, and its mail with it (a default moves on).
 	s.accountsChanged(0)
 	s.bus.Publish(events.Event{Type: events.MessagesChanged, AccountID: id})

@@ -1322,6 +1322,7 @@ func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []str
 		return err
 	}
 	s.bus.Publish(events.Event{Type: events.OutboxChanged, AccountID: d.AccountID})
-	s.wakeWorker(d.AccountID) // its round sets the time the item is sent at
+	s.wakeSender(d.AccountID) // arm the deadline even during a long fetch
+	s.wakeWorker(d.AccountID)
 	return nil
 }

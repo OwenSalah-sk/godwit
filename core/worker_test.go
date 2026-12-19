@@ -165,6 +165,11 @@ func TestCloseStopsWorkers(t *testing.T) {
 
 func TestRemoveAccountStopsWorker(t *testing.T) {
 	e, _ := newWorkerEnv(t)
+	e.s.outboxLocks.LoadOrStore(e.acc.ID, make(chan struct{}, 1))
+	defer func() {
+		_, exists := e.s.outboxLocks.Load(e.acc.ID)
+		assert.False(t, exists, "removed account retained its outbox lock")
+	}()
 	done := make(chan error)
 	go func() { done <- e.s.RemoveAccount(bg, e.acc.ID) }()
 	select {
@@ -506,6 +511,24 @@ func TestWorkerFullRoundFindsOtherFolders(t *testing.T) {
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'arch@x' AND "+shownCol+" = ?", e.folderID(t, "Archive")))
 }
 
+func TestWorkerSendsWhileAccountLocked(t *testing.T) {
+	e, _ := newWorkerEnv(t)
+	unlock, err := e.s.lockAccount(bg, e.acc.ID)
+	require.NoError(t, err)
+	defer unlock()
+	d, err := e.s.NewDraft(bg, e.acc.ID, "new", 0)
+	require.NoError(t, err)
+	d.To, d.Subject = []string{"bob@example.com"}, "During sync"
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	require.NoError(t, e.s.Send(bg, d.ID))
+	waitSignal(t, e.lockWait, "receiver waiting for sync lock", 5*time.Second)
+	require.Empty(t, e.smtp.Messages())
+	e.clock.Advance(UndoSendWindow)
+	require.Eventually(t, func() bool { return len(e.smtp.Messages()) == 1 }, 5*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return e.count(t, "SELECT count(*) FROM outbox WHERE state='sent'") == 1 }, 5*time.Second, 10*time.Millisecond)
+}
+
 func TestWorkerDeliversSend(t *testing.T) {
 	e, _ := newWorkerEnv(t)
 	mid := e.sendNew(t)
@@ -566,12 +589,13 @@ func TestLoginClearsReauthSetAfterDialReadStatus(t *testing.T) {
 // worker keeps syncing mail without SMTP logins, the message waits unharmed,
 // and only an SMTP login on an explicit SyncNow clears it.
 func TestSMTPAuthFailurePausesOnlyOutbox(t *testing.T) {
-	e, ch := newWorkerEnv(t)
+	e, _ := newWorkerEnv(t)
 	e.smtp.RejectAuth(true)
 	base := e.smtp.AuthAttempts()
-	e.sendNew(t) // wakes the worker
-	ev := waitEvent(t, ch, events.SyncFailed, 5*time.Second)
-	assert.Contains(t, ev.Error, "authentication failed")
+	e.sendNew(t) // either sender can encounter the refusal
+	require.Eventually(t, func() bool {
+		return e.count(t, "SELECT count(*) FROM accounts WHERE smtp_reauth=1") == 1
+	}, 5*time.Second, 10*time.Millisecond)
 	acc, err := e.s.account(bg, e.acc.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "reauth_required", acc.Status, "the user is asked for the password")

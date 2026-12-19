@@ -42,6 +42,7 @@ func (s *Service) recheckSending(ctx context.Context, acc Account) (CheckReport,
 	if _, err := s.execAccount(ctx, acc.ID, "UPDATE accounts SET receive_only = 0 WHERE id = ?", acc.ID); err != nil {
 		return r, err
 	}
+	s.wakeSender(acc.ID)
 	s.wakeWorker(acc.ID)
 	return r, nil
 }
