@@ -148,7 +148,7 @@ const (
 	TitleSearchWidth      = 360 // the top bar's search field, which shrinks in a narrow window
 	SplitTitleSearchWidth = 400 // the centered search field in the split Windows/Linux title bar
 	TitleNameMax          = 200 // the top bar's title, then its subtitle: longer ones end in …
-	TitleSubMax           = 112
+	TitleSubMax           = 240
 	SyncAccountMax        = 80   // the account's name in the sync status row
 	DialogSmWidth         = 440  // confirmations
 	BackdropBlur          = 4    // a frosted panel blurs what is behind it 4× this much

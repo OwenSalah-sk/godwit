@@ -306,6 +306,8 @@
   "mail_unified_inbox": "Alle Posteingänge",
   "mail_unified_starred": "Markiert",
   "mail_unread_count": "{arg1, number, ::group-off} ungelesen",
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} Nachricht} other {{arg1, number, ::group-off} Nachrichten}}",
+  "mail_selected_count": "{arg1, number, ::group-off} ausgewählt",
   "mail_weekday_0": "So.",
   "mail_weekday_1": "Mo.",
   "mail_weekday_2": "Di.",

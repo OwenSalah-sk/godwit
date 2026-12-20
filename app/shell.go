@@ -597,10 +597,23 @@ func (a *App) titleKey() titleKey {
 	if b, ok := a.page().(breadcrumber); ok {
 		k.parent, k.current, k.crumb = b.Breadcrumb()
 	}
-	k.title, k.sub = a.page().Title()
+	title, sub := a.page().Title()
+	k.title = title
+	if k.page == PageSettings {
+		k.sub = sub
+	}
 	_, k.contacts = a.page().(*contactsPage)
 	k.filterTabs = a.route.Page == PageMail && a.mail.showsFilterTabs()
 	return k
+}
+
+// titleSub returns the current page's reactive subtitle so count and selection
+// changes update in place without rebuilding the title bar or filter tabs.
+func (a *App) titleSub() func() string {
+	return live.F(func() string {
+		_, sub := a.page().Title()
+		return sub
+	})
 }
 
 // titleShrink makes the title give way first when the window is narrow: the
@@ -648,7 +661,7 @@ func (a *App) titleBar(h float32) {
 			if k.title != "" || searchable { // the search field keeps its place without a title
 				// the list's width and the gap to the reader, as the panels below
 				ui.Row().Style(s.Align(s.Center), s.Gap(th.Space(2)), s.Width(live.F(func() float32 { return a.listWidth() + th.Space(2) })), s.MinWidth(0), s.Shrink(titleShrink), s.Padding(0, 0, 0, th.Space(4))).Children(func() {
-					titleText(k.title, k.sub)
+					titleText(k.title, a.titleSub())
 					a.mail.titleMenu()
 				})
 			}
@@ -668,12 +681,12 @@ func (a *App) titleBar(h float32) {
 }
 
 // titleText is a page's title and the muted subtitle after it.
-func titleText(title, sub string) {
+func titleText(title string, sub func() string) {
 	t := theme.Of()
 	ui.Text(title).Style(s.FontWeight(500), s.SingleLine(true), s.MaxWidth(theme.TitleNameMax), s.Shrink(1))
-	if sub != "" {
-		kit.Text(sub, t.Text.Xs).Style(s.TextColor(t.Muted), s.SingleLine(true), s.MaxWidth(theme.TitleSubMax), s.Shrink(1))
-	}
+	live.Show(func() bool { return sub() != "" }, func() {
+		kit.Text(sub, t.Text.Xs).Style(s.TextColor(t.Muted), s.SingleLine(true), s.MaxWidth(theme.TitleSubMax), s.Shrink(4))
+	})
 }
 
 // splitTitleBar is the Windows/Linux global title bar (Fluent 2 A1): the
@@ -824,7 +837,7 @@ func (a *App) contextBar() {
 				switch {
 				case k.page == PageMail:
 					ui.Row().Style(s.Align(s.Center), s.Gap(th.Space(2)), s.Width(live.F(func() float32 { return a.listWidth() + th.Space(2) })), s.MinWidth(0), s.Shrink(titleShrink), s.Padding(0, th.Space(2), 0, th.Space(1))).Children(func() {
-						titleText(k.title, k.sub)
+						titleText(k.title, a.titleSub())
 						a.mail.titleMenu()
 						ui.Spacer()
 						if k.filterTabs {
@@ -834,13 +847,13 @@ func (a *App) contextBar() {
 					ui.Spacer()
 				case k.contacts:
 					ui.Row().Style(s.Align(s.Center), s.Gap(th.Space(2)), s.Width(live.F(func() float32 { return a.listWidth() + th.Space(2) })), s.MinWidth(0), s.Shrink(titleShrink), s.Padding(0, th.Space(2), 0, th.Space(1))).Children(func() {
-						titleText(k.title, k.sub)
+						titleText(k.title, a.titleSub())
 					})
 					ui.Spacer()
 					a.page().(*contactsPage).titleActions()
 				case k.title != "":
 					ui.Row().Style(s.Align(s.Center), s.Gap(th.Space(2)), s.Padding(0, 0, 0, th.Space(1))).Children(func() {
-						titleText(k.title, k.sub)
+						titleText(k.title, a.titleSub())
 					})
 				}
 			})

@@ -301,6 +301,8 @@
   "mail_unified_inbox": "Все входящие",
   "mail_unified_starred": "Помеченные",
   "mail_unread_count": "{arg1, number, ::group-off} непрочит.",
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} письмо} few {{arg1, number, ::group-off} письма} many {{arg1, number, ::group-off} писем} other {{arg1, number, ::group-off} письма}}",
+  "mail_selected_count": "Выбрано: {arg1, number, ::group-off}",
   "mail_weekday_0": "Вс",
   "mail_weekday_1": "Пн",
   "mail_weekday_2": "Вт",

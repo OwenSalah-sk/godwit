@@ -301,6 +301,8 @@
   "mail_unified_inbox": "全部收件匣",
   "mail_unified_starred": "已加星號",
   "mail_unread_count": "{arg1, number, ::group-off} 封未讀",
+  "mail_message_count": "{arg1, number, ::group-off} 封郵件",
+  "mail_selected_count": "已選 {arg1, number, ::group-off}",
   "mail_weekday_0": "週日",
   "mail_weekday_1": "週一",
   "mail_weekday_2": "週二",

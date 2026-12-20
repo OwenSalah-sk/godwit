@@ -301,6 +301,8 @@
   "mail_unified_inbox": "모든 받은 편지함",
   "mail_unified_starred": "별표 편지함",
   "mail_unread_count": "{arg1, number, ::group-off}통 안 읽음",
+  "mail_message_count": "{arg1, number, ::group-off}통",
+  "mail_selected_count": "{arg1, number, ::group-off}개 선택됨",
   "mail_weekday_0": "일",
   "mail_weekday_1": "월",
   "mail_weekday_2": "화",

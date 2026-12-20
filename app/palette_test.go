@@ -38,10 +38,10 @@ func TestPaletteKindTabListsMore(t *testing.T) {
 func TestPaletteHighlightsHits(t *testing.T) {
 	h, _ := invoices(t)
 	h.typeText("invoice")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	h.tt.Advance(time.Second) // past the palette's fade in
 	h.tt.Frame()
-	r, _ := h.tt.Find("邮件 · 4") // the heading over the mail rows: only the palette has it
+	r, _ := h.tt.Find("邮件 · 4") // matches the palette's top layer after seePalette ensures results landed
 	img, want := h.tt.Image(), theme.Light().Highlight.SRGB()
 	for y := int(r.Y + r.H); y < int(r.Y+r.H)+36; y++ { // the first row
 		for x := int(r.X); x < int(r.X)+640; x++ {
@@ -72,6 +72,14 @@ func inPalette(h *harness, s string) bool {
 	texts := h.tt.Texts()
 	i := slices.IndexFunc(texts, func(t string) bool { return t == "对话" }) // the palette's kind tabs; the page switch has 联系人 too
 	return i >= 0 && slices.Contains(texts[i:], s)
+}
+
+// seePalette waits until exact text s appears inside the open palette
+// (after the kind tabs), avoiding substring collisions with the mail
+// header subtitle (e.g. "4 封邮件 · 4 封未读" contains "邮件 · 4").
+func (h *harness) seePalette(s string) {
+	h.t.Helper()
+	h.until(fmt.Sprintf("palette text %q", s), func() bool { return inPalette(h, s) })
 }
 
 // ⌘K on any page and ⌘F open the palette; Escape closes it on the page it
@@ -152,7 +160,7 @@ func TestPaletteGroups(t *testing.T) {
 	h.see("invoice-march.pdf")
 
 	h.typeText("invoice")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	h.see("附件 · 1")
 	h.until("three of the four mails", func() bool {
 		return inPalette(h, "Invoice 3") && !inPalette(h, "Invoice 4") && !inPalette(h, "写邮件")
@@ -166,7 +174,7 @@ func TestPaletteGroups(t *testing.T) {
 		h.tt.Key(0, ui.KeyBackspace)
 	}
 	h.typeText("")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	h.tt.Key(ui.Cmd, ui.KeyA)
 	h.typeText("设置") // a command
 	h.see("打开设置")
@@ -215,15 +223,15 @@ func TestPaletteKinds(t *testing.T) {
 	h.until("the mail tab: no commands", func() bool { return !inPalette(h, "写邮件") && inPalette(h, "Invoice 4") })
 
 	h.typeText("inv")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	h.tt.Key(0, ui.KeyRight) // moves the caret
 	h.tt.Key(ui.Ctrl, ui.KeyTab)
 	h.see("没有找到「inv」") // 对话
 	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab)
 	h.see("附件 · 1") // 全部
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 
 	h.click("对话") // a click on a tab
 	h.see("没有找到「inv」")
@@ -317,7 +325,7 @@ func TestPaletteAccountOnlyNoViewAll(t *testing.T) {
 func TestPaletteReopenKeepsGeneration(t *testing.T) {
 	h, _ := invoices(t)
 	h.typeText("invoice")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	before := h.app.palette.finding.Gen()
 	h.post(func() { h.app.openPalette() })
 	h.until("the reopened palette's first search counted past the old ones", func() bool {

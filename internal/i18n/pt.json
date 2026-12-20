@@ -301,6 +301,8 @@
   "mail_unified_inbox": "Todas as caixas",
   "mail_unified_starred": "Destacados",
   "mail_unread_count": "{arg1, number, ::group-off} não lido(s)",
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} mensagem} many {{arg1, number, ::group-off} mensagens} other {{arg1, number, ::group-off} mensagens}}",
+  "mail_selected_count": "{arg1, number, ::group-off} selecionados",
   "mail_weekday_0": "dom",
   "mail_weekday_1": "seg",
   "mail_weekday_2": "ter",

@@ -43,7 +43,7 @@ func TestPaletteFilterChips(t *testing.T) {
 	h.typeText("/")
 	h.until("the filter list", func() bool { return filtersShown(h) })
 	h.tt.Key(0, ui.KeyEnter) // 有附件, the first
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 	h.see("附件 · 1")
 	h.until("only the mail with an attachment, no commands", func() bool {
 		return inPalette(h, "Invoice 3") && !inPalette(h, "Invoice 4") && !inPalette(h, "写邮件") && !inPalette(h, "最近")
@@ -57,14 +57,14 @@ func TestPaletteFilterChips(t *testing.T) {
 	h.see("没有符合筛选的邮件")
 
 	h.tt.Key(0, ui.KeyBackspace) // takes 已标星 off
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 	h.until("its chip gone", func() bool { return !h.tt.HasText("移除「已标星」") })
 
 	h.typeText("invoice")
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 	h.tt.Key(ui.Cmd, ui.KeyA)
 	h.tt.Key(0, ui.KeyBackspace) // clears the text, not a chip
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 
 	h.click("移除「有附件」")
 	h.until("its chip gone", func() bool { return !h.tt.HasText("移除「有附件」") })

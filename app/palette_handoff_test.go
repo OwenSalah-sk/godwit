@@ -76,7 +76,7 @@ func TestPaletteViewAll(t *testing.T) {
 	h.tt.Key(0, ui.KeyDown)
 	h.tt.Key(0, ui.KeyEnter) // 未读, the second
 	h.typeText("invoice")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	h.see("在邮件列表中查看全部 4 封")
 	h.tt.Key(ui.Cmd, ui.KeyEnter)
 	p := h.app.mail
@@ -100,7 +100,7 @@ func TestPaletteViewAllKeepsEveryPaletteHit(t *testing.T) {
 	h.tt.Key(ui.Cmd, ui.KeyK)
 	h.until("the palette", func() bool { return paletteShown(h) })
 	h.typeText("msg")
-	h.see("邮件 · 120")
+	h.seePalette("邮件 · 120")
 	h.tt.Key(ui.Cmd, ui.KeyEnter)
 	p := h.app.mail
 	h.until("all 120 in the list", func() bool { return !paletteShown(h) && p.searched && len(p.results) == 120 })
@@ -118,7 +118,7 @@ func TestPaletteHandoffLeavesDraftsAndOutbox(t *testing.T) {
 		h.tt.Key(ui.Cmd, ui.KeyK)
 		h.until("the palette", func() bool { return paletteShown(h) })
 		h.typeText("invoice")
-		h.see("邮件 · 4")
+		h.seePalette("邮件 · 4")
 		h.tt.Key(ui.Cmd, ui.KeyEnter)
 		h.until("the results in a list", func() bool {
 			_, drafts := draftsOf(p.folders, p.view)
@@ -132,7 +132,7 @@ func TestPaletteViewAllRow(t *testing.T) {
 	h, _ := invoices(t)
 	h.tt.Key(0, ui.KeyRight) // 邮件
 	h.typeText("invoice")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	if h.tt.HasText("在邮件列表中查看全部 4 封") {
 		t.Fatal("the row with every hit shown")
 	}

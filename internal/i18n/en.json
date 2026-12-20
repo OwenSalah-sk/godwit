@@ -574,6 +574,22 @@
       }
     }
   },
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} message} other {{arg1, number, ::group-off} messages}}",
+  "@mail_message_count": {
+    "placeholders": {
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
+  "mail_selected_count": "{arg1, number, ::group-off} selected",
+  "@mail_selected_count": {
+    "placeholders": {
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
   "mail_weekday_0": "Sun",
   "mail_weekday_1": "Mon",
   "mail_weekday_2": "Tue",

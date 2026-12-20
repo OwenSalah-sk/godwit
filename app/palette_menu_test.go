@@ -35,7 +35,7 @@ func TestPaletteComposeTo(t *testing.T) {
 func TestPaletteMenuClosesOnNewResults(t *testing.T) {
 	h, _ := invoices(t)
 	h.typeText("invoice")
-	h.see("邮件 · 4")
+	h.seePalette("邮件 · 4")
 	p := &h.app.palette
 	h.tt.Key(0, ui.KeyBackspace) // a new search starts; its answer waits in the queue
 	h.tt.Frame()
@@ -60,7 +60,7 @@ func paletteHas(h *harness, s string) bool {
 func TestPaletteMenuMail(t *testing.T) {
 	h, accs := invoices(t)
 	h.typeText("Invoice 2")
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 
 	h.tt.Key(ui.Alt, ui.KeyEnter)
 	h.see("全部回复")
@@ -183,7 +183,7 @@ func TestPaletteMenuContactAttachment(t *testing.T) {
 func TestPaletteMenuKeys(t *testing.T) {
 	h, accs := invoices(t)
 	h.typeText("Invoice 2")
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 	h.tt.Key(ui.Alt, ui.KeyEnter)
 	h.see("全部回复")
 	before := len(slices.DeleteFunc(h.tt.Texts(), func(s string) bool { return s != "Invoice 2" }))
@@ -206,7 +206,7 @@ func TestPaletteMenuKeys(t *testing.T) {
 func TestPaletteMenuKeyReleasedElsewhere(t *testing.T) {
 	h, _ := invoices(t)
 	h.typeText("Invoice 2")
-	h.see("邮件 · 1")
+	h.seePalette("邮件 · 1")
 	h.tt.Key(ui.Alt, ui.KeyEnter)
 	h.see("全部回复")
 	h.tt.KeyPress(0, ui.KeyR) // 回复: the palette closes for the compose window, R still down

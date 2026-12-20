@@ -301,6 +301,8 @@
   "mail_unified_inbox": "Alle postvakken",
   "mail_unified_starred": "Met ster",
   "mail_unread_count": "{arg1, number, ::group-off} ongelezen",
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} bericht} other {{arg1, number, ::group-off} berichten}}",
+  "mail_selected_count": "{arg1, number, ::group-off} geselecteerd",
   "mail_weekday_0": "zo",
   "mail_weekday_1": "ma",
   "mail_weekday_2": "di",

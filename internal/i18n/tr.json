@@ -301,6 +301,8 @@
   "mail_unified_inbox": "Tüm Gelen Kutuları",
   "mail_unified_starred": "Yıldızlı",
   "mail_unread_count": "{arg1, number, ::group-off} okunmamış",
+  "mail_message_count": "{arg1, number, ::group-off} ileti",
+  "mail_selected_count": "{arg1, number, ::group-off} seçili",
   "mail_weekday_0": "Paz",
   "mail_weekday_1": "Pzt",
   "mail_weekday_2": "Sal",

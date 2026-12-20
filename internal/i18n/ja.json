@@ -301,6 +301,8 @@
   "mail_unified_inbox": "すべての受信トレイ",
   "mail_unified_starred": "スター付き",
   "mail_unread_count": "{arg1, number, ::group-off} 通の未読",
+  "mail_message_count": "{arg1, number, ::group-off} 通",
+  "mail_selected_count": "{arg1, number, ::group-off} 件選択中",
   "mail_weekday_0": "日",
   "mail_weekday_1": "月",
   "mail_weekday_2": "火",

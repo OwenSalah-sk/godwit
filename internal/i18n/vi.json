@@ -301,6 +301,8 @@
   "mail_unified_inbox": "Tất cả hộp thư đến",
   "mail_unified_starred": "Có gắn dấu sao",
   "mail_unread_count": "{arg1, number, ::group-off} chưa đọc",
+  "mail_message_count": "{arg1, number, ::group-off} thư",
+  "mail_selected_count": "Đã chọn {arg1, number, ::group-off}",
   "mail_weekday_0": "CN",
   "mail_weekday_1": "T2",
   "mail_weekday_2": "T3",

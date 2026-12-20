@@ -508,6 +508,39 @@ func TestUnreadFilter(t *testing.T) {
 	h.see("old news")
 }
 
+// An all-read folder with more than one page shows the unread empty state when
+// 未读 is picked, and does not keep paging through the rest of the folder.
+func TestUnreadFilterAllReadMultiPage(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	base := h.clock.Now()
+	for i := range pageSize + 5 {
+		h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", fmt.Sprintf("read-%02d", i), "x", at(base, i+1)))
+	}
+	h.syncNow(accs[0])
+	h.waitMail("first page loaded with cursor", func() bool {
+		return len(h.items()) == pageSize && h.app.mail.cursor != ""
+	})
+	inbox := h.folderOf(accs[0], "inbox").ID
+	if _, err := h.env.Svc.MarkAllAsRead(context.Background(), core.View{FolderID: inbox}); err != nil {
+		t.Fatal(err)
+	}
+	h.post(func() { h.app.mail.reload() })
+	h.waitMail("all read with cursor", func() bool {
+		f := h.folderOf(accs[0], "inbox")
+		return f.Unread == 0 && len(h.items()) == pageSize && h.app.mail.cursor != ""
+	})
+
+	h.click("未读")
+	h.see(i18n.T("mail.no_unread_messages"))
+	if h.app.mail.pagingUnread() {
+		t.Fatal("pagingUnread() = true on an all-read folder")
+	}
+	h.settle()
+	if got := len(h.items()); got != pageSize {
+		t.Fatalf("all-read unread filter loaded extra pages: len(items) = %d, want %d", got, pageSize)
+	}
+}
+
 // The unread filter keeps the mail open in its list once the reader marks it
 // read, through a refresh, until another mail opens or a filter is chosen.
 func TestUnreadFilterKeepsOpenMail(t *testing.T) {

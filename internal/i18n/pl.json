@@ -306,6 +306,8 @@
   "mail_unified_inbox": "Wszystkie skrzynki odbiorcze",
   "mail_unified_starred": "Oznaczone gwiazdką",
   "mail_unread_count": "Nieprzeczytane: {arg1, number, ::group-off}",
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} wiadomość} few {{arg1, number, ::group-off} wiadomości} many {{arg1, number, ::group-off} wiadomości} other {{arg1, number, ::group-off} wiadomości}}",
+  "mail_selected_count": "Zaznaczono: {arg1, number, ::group-off}",
   "mail_weekday_0": "niedz.",
   "mail_weekday_1": "pon.",
   "mail_weekday_2": "wt.",

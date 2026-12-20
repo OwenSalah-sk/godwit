@@ -301,6 +301,8 @@
   "mail_unified_inbox": "Toutes les boîtes",
   "mail_unified_starred": "Suivis",
   "mail_unread_count": "{arg1, number, ::group-off} non lu(s)",
+  "mail_message_count": "{arg1, plural, one {{arg1, number, ::group-off} message} many {{arg1, number, ::group-off} messages} other {{arg1, number, ::group-off} messages}}",
+  "mail_selected_count": "{arg1, number, ::group-off} sélectionnés",
   "mail_weekday_0": "Dim.",
   "mail_weekday_1": "Lun.",
   "mail_weekday_2": "Mar.",
