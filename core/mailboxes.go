@@ -149,7 +149,7 @@ func inMailbox(keys map[string]bool, list, addr string) bool {
 }
 
 func mailboxLocation(inboxes string) string {
-	return "EXISTS (SELECT 1 FROM message_locations l WHERE l.message_id = mb.id AND l.shown AND l.folder_id IN " + inboxes + " AND NOT " + locPurgeWaits + ")"
+	return "EXISTS (SELECT 1 FROM message_locations l WHERE l.message_id = mb.id AND l.shown AND l.folder_id IN " + inboxes + " AND NOT " + locPurgeWaits + `) AND instr(mb.flags, '\Deleted') = 0`
 }
 
 // mailboxThreads selects the conversations of the mailbox of addrs: those
@@ -159,7 +159,7 @@ func mailboxLocation(inboxes string) string {
 func mailboxThreads(inboxes string, addrs []string) (string, []any) {
 	match, args := mailboxMatch("mb", addrs)
 	return "SELECT mb.thread_id FROM message_locations l JOIN messages mb ON mb.id = l.message_id WHERE l.folder_id IN " + inboxes +
-		" AND l.shown AND mb.thread_id IS NOT NULL AND " + match + " AND NOT " + locPurgeWaits, args
+		" AND l.shown AND mb.thread_id IS NOT NULL AND " + match + " AND NOT " + locPurgeWaits + ` AND instr(mb.flags, '\Deleted') = 0`, args
 }
 
 // mailboxThread is the condition that the conversation of messages alias m

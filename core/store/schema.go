@@ -1182,6 +1182,11 @@ var Migrations = [][]string{{
 	// start in: '' follows Settings.ComposeFormat.
 	`ALTER TABLE drafts ADD COLUMN format TEXT NOT NULL DEFAULT 'html'`,
 	`ALTER TABLE accounts ADD COLUMN compose_format TEXT NOT NULL DEFAULT ''`,
+}, {
+	// Unexpunged \Deleted mail (marked by another IMAP client without EXPUNGE):
+	// folderTotals checks this partial index so counting a folder still reads
+	// no message row when no mail is marked \Deleted.
+	`CREATE INDEX IF NOT EXISTS messages_deleted ON messages(account_id, id) WHERE instr(flags, '\Deleted') > 0`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

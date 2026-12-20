@@ -275,9 +275,9 @@ func (s *Service) ListLabels(ctx context.Context) ([]Label, error) {
 func (s *Service) listLabels(ctx context.Context) ([]Label, error) {
 	rows, err := s.db.Query(ctx, `SELECT l.id, l.slug, l.name, l.description, l.color, l.icon, l.builtin, l.position,
 		(SELECT count(*) FROM message_labels ml JOIN messages m ON m.id = ml.message_id
-			WHERE ml.label_id = l.id AND ml.active = 1 AND `+notBinnedCond+`),
+			WHERE ml.label_id = l.id AND ml.active = 1 AND `+notBinnedCond+` AND `+notPurgedCond+`),
 		(SELECT count(*) FROM message_labels ml JOIN messages m ON m.id = ml.message_id
-			WHERE ml.label_id = l.id AND ml.active = 1 AND `+notBinnedCond+` AND instr(m.flags, '\Seen') = 0)
+			WHERE ml.label_id = l.id AND ml.active = 1 AND `+notBinnedCond+` AND `+notPurgedCond+` AND instr(m.flags, '\Seen') = 0)
 		FROM labels l ORDER BY l.position, l.id`)
 	if err != nil {
 		return nil, err
@@ -304,9 +304,9 @@ func (s *Service) ListAccountLabels(ctx context.Context, accountID int64) ([]Lab
 func (s *Service) listAccountLabels(ctx context.Context, accountID int64) ([]Label, error) {
 	rows, err := s.db.Query(ctx, `SELECT l.id, l.slug, l.name, l.description, l.color, l.icon, l.builtin, l.position,
 		(SELECT count(*) FROM message_labels ml JOIN messages m ON m.id = ml.message_id
-			WHERE ml.label_id = l.id AND ml.active = 1 AND m.account_id = ? AND `+notBinnedCond+`),
+			WHERE ml.label_id = l.id AND ml.active = 1 AND m.account_id = ? AND `+notBinnedCond+` AND `+notPurgedCond+`),
 		(SELECT count(*) FROM message_labels ml JOIN messages m ON m.id = ml.message_id
-			WHERE ml.label_id = l.id AND ml.active = 1 AND m.account_id = ? AND `+notBinnedCond+` AND instr(m.flags, '\Seen') = 0)
+			WHERE ml.label_id = l.id AND ml.active = 1 AND m.account_id = ? AND `+notBinnedCond+` AND `+notPurgedCond+` AND instr(m.flags, '\Seen') = 0)
 		FROM labels l ORDER BY l.position, l.id`, accountID, accountID)
 	if err != nil {
 		return nil, err
@@ -339,7 +339,7 @@ func (s *Service) allAccountLabels(ctx context.Context) (map[int64][]Label, erro
 		sum(case when instr(m.flags, '\Seen') = 0 then 1 else 0 end)
 		FROM message_labels ml
 		JOIN messages m ON m.id = ml.message_id
-		WHERE ml.active = 1 AND `+notBinnedCond+`
+		WHERE ml.active = 1 AND `+notBinnedCond+` AND `+notPurgedCond+`
 		GROUP BY ml.label_id, m.account_id`)
 	if err != nil {
 		return nil, err

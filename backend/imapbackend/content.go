@@ -2,6 +2,7 @@ package imapbackend
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,12 @@ const (
 // sooner.
 const maxDepth = 64
 
+func isDeleted(flags []imap.Flag) bool {
+	return slices.ContainsFunc(flags, func(f imap.Flag) bool {
+		return strings.EqualFold(string(f), string(imap.FlagDeleted))
+	})
+}
+
 // flagsOf is IMAP's flags written neutrally. \Recent is the session's, not
 // the message's. Other flags, \Deleted included, pass as they are spelled.
 func flagsOf(fl []imap.Flag) backend.Flags {
@@ -38,7 +45,9 @@ func flagsOf(fl []imap.Flag) backend.Flags {
 			out.Draft = true
 		case "\\Recent":
 		default:
-			if !strings.HasPrefix(strings.ToLower(string(f)), copyTokenPrefix) {
+			if strings.EqualFold(string(f), string(imap.FlagDeleted)) {
+				out.Keywords = append(out.Keywords, string(imap.FlagDeleted))
+			} else if !strings.HasPrefix(strings.ToLower(string(f)), copyTokenPrefix) {
 				out.Keywords = append(out.Keywords, string(f))
 			}
 		}

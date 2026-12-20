@@ -1278,11 +1278,17 @@ func (s *Service) ListFolders(ctx context.Context, accountID int64) ([]Folder, e
 // delete of its message waits to be pushed. It needs no message row.
 const locPurgeWaits = "EXISTS (SELECT 1 FROM ops o WHERE o.message_id = l.message_id AND o.kind = 'purge' AND o.state = 'pending')"
 
-// folderTotals counts, per folder of account ?, the shown locations whose
+// locDeleted matches a location alias l whose message is marked \Deleted on
+// the server (unexpunged by another IMAP client) for account ?1. Evaluated once
+// per query from the messages_deleted covering partial index without reading
+// message rows.
+const locDeleted = `l.message_id IN (SELECT m.id FROM messages m WHERE m.account_id = ?1 AND instr(m.flags, '\Deleted') > 0)`
+
+// folderTotals counts, per folder of account ?1, the shown locations whose
 // message notPurgedCond keeps. It reads no message row.
 const folderTotals = `SELECT l.folder_id, count(*)
 	FROM folders f JOIN message_locations l ON l.folder_id = f.id AND l.shown = 1
-	WHERE f.account_id = ? AND NOT ` + locPurgeWaits + ` GROUP BY l.folder_id`
+	WHERE f.account_id = ?1 AND NOT ` + locPurgeWaits + ` AND NOT ` + locDeleted + ` GROUP BY l.folder_id`
 
 // folderUnread counts, per folder, the shown locations of account ?'s
 // unread messages that notPurgedCond keeps. A location's message is in its

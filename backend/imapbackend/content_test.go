@@ -131,11 +131,19 @@ func TestImportItemsGmailMsgID(t *testing.T) {
 	}
 }
 
-// \Recent is the session's; any other flag passes as spelled.
+// \Recent is the session's; \Deleted normalizes casing; other flags pass as spelled.
 func TestFlagsOf(t *testing.T) {
-	got := flagsOf([]imap.Flag{imap.FlagSeen, "\\Recent", imap.FlagDeleted, "$Label1"})
+	got := flagsOf([]imap.Flag{imap.FlagSeen, "\\Recent", `\deleted`, "$Label1"})
 	if !got.Seen || got.Flagged || len(got.Keywords) != 2 || got.Keywords[0] != `\Deleted` || got.Keywords[1] != "$Label1" {
 		t.Fatalf("flags %+v", got)
+	}
+	std := (&syncer{gmail: false}).syncFlags([]imap.Flag{imap.FlagSeen, `\deleted`, "$Label1"})
+	if len(std.Keywords) != 2 || std.Keywords[0] != `\Deleted` || std.Keywords[1] != "$Label1" {
+		t.Fatalf("standard syncFlags %+v", std)
+	}
+	gm := (&syncer{gmail: true}).syncFlags([]imap.Flag{imap.FlagSeen, `\deleted`, "$Label1"})
+	if !gm.Seen || len(gm.Keywords) != 1 || gm.Keywords[0] != "$Label1" {
+		t.Fatalf("gmail syncFlags %+v", gm)
 	}
 }
 

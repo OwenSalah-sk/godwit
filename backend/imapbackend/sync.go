@@ -571,6 +571,20 @@ func (s *syncer) importItems() *imap.FetchOptions {
 // in set. From Gmail it first fetches only UID, FLAGS and X-GM-MSGID: a
 // message local storage holds already, from another folder, is reported in f
 // without content (located), and only the others are fetched whole (ADR 0034).
+// syncFlags converts IMAP flags for local storage. On Gmail, \Deleted is
+// per-label while a message shares one flags row across all labels, so drop
+// \Deleted there to prevent a deleted copy in one label from hiding the
+// message in Inbox or All Mail when auto-expunge is off.
+func (s *syncer) syncFlags(fl []imap.Flag) backend.Flags {
+	out := flagsOf(fl)
+	if s.gmail {
+		out.Keywords = slices.DeleteFunc(out.Keywords, func(k string) bool {
+			return k == string(imap.FlagDeleted)
+		})
+	}
+	return out
+}
+
 func (s *syncer) fetchImport(ctx context.Context, f *folder, set imap.NumSet, backfill bool) (msgs []*imapclient.FetchMessageBuffer, top uint32, located []backend.Change, err error) {
 	opts := s.importItems()
 	if s.gmail {
@@ -582,6 +596,9 @@ func (s *syncer) fetchImport(ctx context.Context, f *folder, set imap.NumSet, ba
 	for _, m := range msgs {
 		top = max(top, uint32(m.UID))
 	}
+	msgs = slices.DeleteFunc(msgs, func(m *imapclient.FetchMessageBuffer) bool {
+		return isDeleted(m.Flags)
+	})
 	if !s.gmail {
 		return msgs, top, nil, nil
 	}
@@ -611,7 +628,7 @@ func (s *syncer) fetchImport(ctx context.Context, f *folder, set imap.NumSet, ba
 		case held[f.ref(uint32(m.UID))]:
 		case m.GmailMsgID != 0 && known[gmailID(m)]:
 			located = append(located, backend.MessageAppeared{Location: backend.Location{Folder: f.fref(), Ref: f.ref(uint32(m.UID)), ServerID: gmailID(m)},
-				Flags: flagsOf(m.Flags), Backfill: backfill})
+				Flags: s.syncFlags(m.Flags), Backfill: backfill})
 		default:
 			rest = append(rest, m.UID)
 		}
@@ -665,7 +682,7 @@ func (s *syncer) appear(f *folder, msgs []*imapclient.FetchMessageBuffer, backfi
 		for _, m := range batch {
 			changes = append(changes, backend.MessageAppeared{
 				Location: backend.Location{Folder: f.fref(), Ref: f.ref(uint32(m.m.UID)), ServerID: gmailID(m.m)},
-				Flags:    flagsOf(m.m.Flags), Backfill: backfill,
+				Flags:    s.syncFlags(m.m.Flags), Backfill: backfill,
 				Content: &backend.Content{Size: m.m.RFC822Size, Date: m.m.InternalDate, Header: m.m.FindBodySection(s.section),
 					Structure: m.part, Text: texts[m.m.UID]},
 			})
@@ -712,7 +729,7 @@ func (s *syncer) backfill(ctx context.Context, f *folder, n uint32) error {
 	}
 	var older imap.UIDSet
 	older.AddRange(1, imap.UID(below-1))
-	found, err := s.c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{older}}, nil).Wait()
+	found, err := s.c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{older}, NotFlag: []imap.Flag{imap.FlagDeleted}}, nil).Wait()
 	if err != nil {
 		return err
 	}
@@ -761,7 +778,7 @@ func (s *syncer) backfillRange(ctx context.Context, f *folder) error {
 	}
 	var upto imap.UIDSet
 	upto.AddRange(1, imap.UID(f.last))
-	found, err := s.c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{upto}, Since: since}, nil).Wait()
+	found, err := s.c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{upto}, Since: since, NotFlag: []imap.Flag{imap.FlagDeleted}}, nil).Wait()
 	if err != nil {
 		return err
 	}
@@ -852,11 +869,14 @@ func (s *syncer) changedSince(ctx context.Context, f *folder, prevModseq uint64,
 	changes := make([]backend.Change, 0, len(bufs))
 	for i, b := range bufs {
 		if s.req.Local != nil && !held[refs[i]] {
+			if isDeleted(b.Flags) {
+				continue
+			}
 			return s.snapshot(ctx, f, sel)
 		}
 		changes = append(changes, backend.FlagsChanged{
 			Location: backend.Location{Folder: f.fref(), Ref: refs[i]},
-			Flags:    flagsOf(b.Flags),
+			Flags:    s.syncFlags(b.Flags),
 		})
 	}
 	save := s.setCondStore(f, sel)
@@ -891,7 +911,7 @@ func (s *syncer) snapshot(ctx context.Context, f *folder, sel *imap.SelectData) 
 	}
 	snap := backend.FolderSnapshot{Folder: f.fref(), Messages: make(map[backend.MessageRef]backend.Flags, len(bufs))}
 	for _, b := range bufs {
-		snap.Messages[f.ref(uint32(b.UID))] = flagsOf(b.Flags)
+		snap.Messages[f.ref(uint32(b.UID))] = s.syncFlags(b.Flags)
 	}
 	// Missing UIDs in a short response do not prove an expunge. A real
 	// concurrent expunge will be confirmed by the next selection's EXISTS.
@@ -915,7 +935,7 @@ func (s *syncer) snapshot(ctx context.Context, f *folder, sel *imap.SelectData) 
 	}
 	var on []imap.UID
 	for _, b := range bufs {
-		if !slices.Contains(b.Flags, imap.FlagDeleted) {
+		if !isDeleted(b.Flags) {
 			on = append(on, b.UID)
 		}
 	}
@@ -977,7 +997,7 @@ func (s *syncer) identify(ctx context.Context, folders []*folder) error {
 		for _, m := range msgs {
 			if m.GmailMsgID != 0 {
 				changes = append(changes, backend.MessageAppeared{Location: backend.Location{Folder: f.fref(), Ref: f.ref(uint32(m.UID)), ServerID: gmailID(m)},
-					Flags: flagsOf(m.Flags), Backfill: true})
+					Flags: s.syncFlags(m.Flags), Backfill: true})
 			}
 		}
 		if len(changes) > 0 {
@@ -1027,8 +1047,14 @@ func (s *syncer) keepInAllMail(ctx context.Context, folders []*folder) error {
 	}
 	var changes []backend.Change
 	for _, m := range msgs {
+		if isDeleted(m.Flags) {
+			continue
+		}
 		changes = append(changes, backend.MessageAppeared{Location: backend.Location{Folder: all.fref(),
-			Ref: backend.MessageRef(Encode(sel.UIDValidity, uint32(m.UID))), ServerID: ids[m.UID]}, Flags: flagsOf(m.Flags), Backfill: true})
+			Ref: backend.MessageRef(Encode(sel.UIDValidity, uint32(m.UID))), ServerID: ids[m.UID]}, Flags: s.syncFlags(m.Flags), Backfill: true})
+	}
+	if len(changes) == 0 {
+		return nil
 	}
 	return s.commit(backend.Page{Changes: changes})
 }
@@ -1085,13 +1111,13 @@ func (s *syncer) olderIn(ctx context.Context, f *folder) (bool, error) {
 		lo := max(1, int64(hi)-int64(window)+1)
 		var seq imap.SeqSet
 		seq.AddRange(uint32(lo), hi)
-		got, err := s.c.Fetch(seq, &imap.FetchOptions{UID: true}).Collect()
+		got, err := s.c.Fetch(seq, &imap.FetchOptions{UID: true, Flags: true}).Collect()
 		if err != nil {
 			return false, err
 		}
 		slices.SortFunc(got, func(x, y *imapclient.FetchMessageBuffer) int { return byUID(y, x) })
 		for _, m := range got {
-			if m.UID <= imap.UID(f.last) && !known[m.UID] {
+			if m.UID <= imap.UID(f.last) && !known[m.UID] && !isDeleted(m.Flags) {
 				known[m.UID] = true // once, should an expunge shift a window
 				uids = append(uids, m.UID)
 			}

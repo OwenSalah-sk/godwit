@@ -228,6 +228,7 @@ func TestCountAndListPlans(t *testing.T) {
 	p = plan(t, s, folderTotals, 1)
 	t.Logf("ListFolders totals:\n%s", p)
 	assert.Contains(t, p, "message_locations_list")
+	assert.Contains(t, p, "messages_deleted")
 	assert.NotRegexp(t, `SCAN m\b`, p, "no scan of messages")
 	for _, v := range []View{{Unified: "inbox"}} {
 		for _, cursor := range []string{"", encodeCursor(1_700_050_000, 99)} {
@@ -239,4 +240,72 @@ func TestCountAndListPlans(t *testing.T) {
 			assert.NotContains(t, p, "TEMP B-TREE FOR ORDER BY")
 		}
 	}
+}
+
+// Messages already stored with \Deleted (unexpunged by another IMAP client) are
+// hidden from folder/label/starred counts and message/thread lists without
+// needing a new sync, and reappear as soon as \Deleted is cleared.
+func TestDeletedFlagHiddenInViewsAndCounts(t *testing.T) {
+	keyring.MockInit()
+	s, err := New(t.Context(), Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { s.Close() })
+	for _, q := range []string{
+		`INSERT INTO accounts(id, email) VALUES (1, 'a@x')`,
+		`INSERT INTO folders(id, account_id, name, role) VALUES (10, 1, 'INBOX', 'inbox')`,
+		`INSERT INTO threads(id, account_id, subject, last_date) VALUES (1, 1, 'keep', 100), (2, 1, 'del', 200)`,
+		`INSERT INTO messages(id, account_id, thread_id, message_id, subject, flags, date) VALUES
+			(1, 1, 1, '<keep@x>', 'keep', '\Flagged', 100),
+			(2, 1, 2, '<del@x>', 'del', '\Flagged \Deleted', 200)`,
+		`INSERT INTO message_locations(message_id, folder_id, shown, entered_at, date) VALUES
+			(1, 10, 1, 0, 100), (2, 10, 1, 0, 200)`,
+	} {
+		_, err := s.db.Execute(t.Context(), q)
+		require.NoError(t, err, q)
+	}
+	lbl, err := s.CreateLabel(t.Context(), LabelInput{Name: "Work", Color: "blue", Icon: "bill"})
+	require.NoError(t, err)
+	_, err = s.db.Execute(t.Context(), `INSERT INTO message_labels(message_id, label_id, active, source) VALUES (1, ?, 1, 'user'), (2, ?, 1, 'user')`, lbl.ID, lbl.ID)
+	require.NoError(t, err)
+
+	fs, err := s.ListFolders(t.Context(), 1)
+	require.NoError(t, err)
+	require.Len(t, fs, 1)
+	assert.Equal(t, 1, fs[0].Total)
+	assert.Equal(t, 1, fs[0].Unread)
+
+	byAcc, starredTotal, err := s.StarredCounts(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, byAcc[1])
+	assert.Equal(t, 1, starredTotal)
+
+	msgs, err := s.ListMessages(t.Context(), View{FolderID: 10}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, msgs.Items, 1)
+	assert.Equal(t, int64(1), msgs.Items[0].ID)
+
+	ths, err := s.ListThreads(t.Context(), View{FolderID: 10}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, ths.Items, 1)
+	assert.Equal(t, int64(1), ths.Items[0].ID)
+
+	lbls, err := s.ListAccountLabels(t.Context(), 1)
+	require.NoError(t, err)
+	for _, l := range lbls {
+		if l.ID == lbl.ID {
+			assert.Equal(t, 1, l.Count)
+			assert.Equal(t, 1, l.Unread)
+		}
+	}
+
+	// Clearing \Deleted immediately restores message 2 in views and counts.
+	_, err = s.db.Execute(t.Context(), `UPDATE messages SET flags = '\Flagged' WHERE id = 2`)
+	require.NoError(t, err)
+	fs, err = s.ListFolders(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, 2, fs[0].Total)
+	assert.Equal(t, 2, fs[0].Unread)
+	msgs, err = s.ListMessages(t.Context(), View{FolderID: 10}, "", 10)
+	require.NoError(t, err)
+	assert.Len(t, msgs.Items, 2)
 }
