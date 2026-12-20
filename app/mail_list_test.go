@@ -1240,7 +1240,7 @@ func TestRowUnreadCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.waitMail("two unread of three", func() bool { return h.items()[0].Unread == 2 })
-	h.until("the stripe labeled 2 unread", func() bool { _, ok := h.tt.Find("2 未读"); return ok })
+	h.until("the dot labeled 2 unread", func() bool { _, ok := h.tt.Find("2 未读"); return ok })
 	if n := h.items()[0].Count; n != 3 {
 		t.Fatalf("the row holds %d messages, want 3", n)
 	}
@@ -1702,7 +1702,9 @@ func TestUnifiedInboxInitialSyncing(t *testing.T) {
 	}
 }
 
-// The unread stripe belongs in the gutter, without shifting the avatar or text.
+// List row avatars align to the same 16 px left visual axis as the list header
+// ("今天"), with the unread dot pinned as a badge on the avatar's top-left corner
+// without shifting the avatar or text when marked read.
 func TestMailListAvatarAlignsWithHeader(t *testing.T) {
 	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
 	base := h.clock.Now()
@@ -1720,21 +1722,22 @@ func TestMailListAvatarAlignsWithHeader(t *testing.T) {
 		t.Fatalf("missing sender row: %q", h.tt.Texts())
 	}
 	label := i18n.Tf("mail.row.unread", 1)
-	stripe, ok := h.tt.Find(label)
+	dot, ok := h.tt.Find(label)
 	if !ok {
-		t.Fatalf("missing unread marker: %q", h.tt.Texts())
+		t.Fatalf("missing unread dot: %q", h.tt.Texts())
 	}
 	// Avatar (32 px) + gap (10 px) sits directly to the left of the sender column.
 	avatarX := who.X - 42
 	if math.Abs(float64(avatarX-today.X)) > 1 {
 		t.Fatalf("avatar left X = %.1f, group heading X = %.1f (who.X=%.1f): want aligned to 16 px axis", avatarX, today.X, who.X)
 	}
-	if stripe.W < 3 || stripe.H < 32 || stripe.X+stripe.W >= avatarX {
-		t.Fatalf("unread marker %+v should span the avatar height in the gutter left of %.1f", stripe, avatarX)
+	// Unread badge (12 px outer with 2 px ring) pins at (-5, -5) relative to avatar corner.
+	if math.Abs(float64(dot.X-(avatarX-5))) > 1 {
+		t.Fatalf("unread dot X = %.1f, want %.1f (corner badge on avatar at %.1f)", dot.X, avatarX-5, avatarX)
 	}
-	center := stripe.Center()
+	center := dot.Center()
 	if px := h.tt.Image().RGBAAt(int(center.X), int(center.Y)); px.B <= px.R || px.B <= px.G {
-		t.Fatalf("unread stripe not visible: %v", px)
+		t.Fatalf("unread dot not visible: %v", px)
 	}
 	th, err := h.env.Svc.GetThread(t.Context(), h.items()[0].ID)
 	if err != nil {

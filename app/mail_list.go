@@ -2827,26 +2827,26 @@ func (it mailItem) rowWeight(read style.Weight) style.Weight {
 	return read
 }
 
-// Draw the unread stripe in the existing gutter so marking mail read never
-// moves its avatar or text. Keep the unread count available to screen readers.
+// withAvatarUnread is withAvatar with an unread badge pinned to the avatar's
+// top-left corner when unread > 0, keeping avatars aligned to the list's 16 px axis.
 func withAvatarUnread(who string, img ui.ImageSource, unread int, lines func()) {
 	c := ui.Current()
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	ui.Row().Style(style.Gap(th.Space(2.5))).Children(func() {
-		if unread > 0 {
-			ui.Box().Style(style.Position(style.Absolute), style.Left(-th.Space(2)), style.Top(0), style.Bottom(0),
-				style.Width(th.Space(1)), style.Radius(th.Space(0.5)), style.Background(t.Unread)).
-				PassThrough(true).Label(i18n.Tf("mail.row.unread", unread))
-		}
 		ui.Box().Style(style.AlignSelf(style.Start), style.NoShrink(true)).Children(func() {
 			kit.AvatarImage(who, img).Label("").Role(ui.RoleNone)
+			if unread > 0 {
+				ui.Box().Style(style.Position(style.Absolute), style.Left(-th.Space(1.25)), style.Top(-th.Space(1.25)), style.Radius(th.Space(1.5)), style.Background(t.Unread), style.BorderWidth(th.Space(0.5)), style.BorderColor(t.Background)).Style(style.Width(th.Space(3)), style.Height(th.Space(3))).
+					Label(i18n.Tf("mail.row.unread", unread))
+			}
 		})
 		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(th.Space(0.5))).Children(lines)
 	})
 }
 
 // row is one thread or message: who, when, the subject and the start of the
-// text beside the sender's avatar.
+// text beside the sender's avatar; unread ones in the foreground, bold, with a
+// corner dot on the avatar that says how many are unread to assistive technology.
 // toggleStar is its star's action, nil for a row that only shows (star).
 func (p *mailPage) row(it mailItem, toggleStar func()) ui.Element {
 	c := ui.Current()
