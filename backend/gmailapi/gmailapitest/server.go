@@ -403,6 +403,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleListMessages(w, r)
 	case sub == "messages" && r.Method == http.MethodPost:
 		s.handleInsertMessage(w, r)
+	case sub == "drafts" && r.Method == http.MethodPost:
+		s.handleCreateDraft(w, r)
 	case sub == "messages/send" && r.Method == http.MethodPost:
 		s.handleSendMessage(w, r)
 	case strings.HasPrefix(sub, "messages/"):
@@ -587,6 +589,11 @@ func (s *Server) handleInsertMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	for _, lid := range body.LabelIDs {
+		if lid == "DRAFT" {
+			s.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "invalidArgument", "Invalid label: DRAFT")
+			return
+		}
 		if _, ok := s.labels[lid]; !ok {
 			s.mu.Unlock()
 			writeErr(w, http.StatusBadRequest, "invalidArgument", "Invalid label: "+lid)
@@ -602,6 +609,36 @@ func (s *Server) handleInsertMessage(w http.ResponseWriter, r *http.Request) {
 		"threadId":  tid,
 		"labelIds":  labels,
 		"historyId": hid,
+	})
+}
+
+func (s *Server) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Message struct {
+			Raw string `json:"raw"`
+		} `json:"message"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalidArgument", err.Error())
+		return
+	}
+	raw, err := decodeB64(body.Message.Raw)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "invalidArgument", "invalid base64url raw")
+		return
+	}
+	s.mu.Lock()
+	m := s.insertLocked(raw, []string{"DRAFT"})
+	id, tid, hid := m.id, m.threadID, strconv.FormatUint(m.historyID, 10)
+	s.mu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id": "draft-" + id,
+		"message": map[string]any{
+			"id":        id,
+			"threadId":  tid,
+			"labelIds":  []string{"DRAFT"},
+			"historyId": hid,
+		},
 	})
 }
 

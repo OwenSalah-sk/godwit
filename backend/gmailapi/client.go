@@ -437,3 +437,22 @@ func (c *client) insertMessage(ctx context.Context, raw []byte, labelIDs []strin
 	}
 	return res.ID, nil
 }
+
+// createDraft stores raw as a draft via drafts.create (Gmail API rejects
+// labelIds: ["DRAFT"] on messages.insert) and returns its message ID.
+func (c *client) createDraft(ctx context.Context, raw []byte) (string, error) {
+	body := struct {
+		Message struct {
+			Raw string `json:"raw"`
+		} `json:"message"`
+	}{}
+	body.Message.Raw = base64.RawURLEncoding.EncodeToString(raw)
+	var res struct {
+		ID      string     `json:"id"`
+		Message apiMessage `json:"message"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/gmail/v1/users/me/drafts", nil, body, &res); err != nil {
+		return "", err
+	}
+	return res.Message.ID, nil
+}

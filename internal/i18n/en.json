@@ -305,6 +305,7 @@
   "error_stale_approval": "This action changed after it was proposed. Review it again.",
   "error_stale_draft": "The draft was changed elsewhere.",
   "error_not_program_draft": "No program wrote this draft.",
+  "error_not_server_draft": "This message is not a draft on the server.",
   "error_too_large": "The attachment exceeds the size limit.",
   "error_message_too_large": "This is too large to pass to Godwit’s background process in one go.",
   "error_link_ref": "A link in this draft points to an email that is no longer available. Replace the link before sending.",
@@ -378,6 +379,9 @@
   "mail_draft_chip": "Editing",
   "mail_draft_delete": "Delete draft",
   "mail_draft_edit": "Continue editing",
+  "mail_draft_conflict_server_newer": "A draft was changed in another app after you changed it here. The other app's version is kept; yours is saved as a separate draft.",
+  "mail_draft_conflict_local_newer": "A draft was also changed in another app. Your newer version is kept; the other app's is saved as a separate draft.",
+  "mail_draft_conflict_server_gone": "Another app sent or deleted a draft. It stays here until you send or delete it.",
   "mail_draft_heading": "Drafts · {arg1}",
   "@mail_draft_heading": {
     "placeholders": {
@@ -410,6 +414,7 @@
   "mail_draft_from_program_detail": "A program (an agent, a script, a plugin or Wit) wrote or changed this draft. Check the recipients and the text before you send it.",
   "mail_draft_approve": "Approve and send",
   "mail_draft_too_long": "This draft is too long to show in full here. Open Continue editing to check all of it and send it from there.",
+  "mail_draft_on_server": "On the server",
   "mail_empty": "No mail",
   "mail_failed": "{arg1, number, ::group-off} messages could not be processed",
   "@mail_failed": {
@@ -1117,6 +1122,7 @@
   },
   "reader_print": "Print email",
   "reader_reply": "Reply",
+  "reader_edit_draft": "Edit draft",
   "reader_reply_all": "Reply all",
   "reader_reply_wit": "Ask Wit to reply to {arg1}…",
   "reader_program_reply": "A program drafted a reply: {arg1}",
@@ -1396,6 +1402,8 @@
   "settings_account_mailbox_trash_help": "Deleted mail moves here first",
   "settings_account_label_keywords": "Sync labels as IMAP keywords",
   "settings_account_label_keywords_help": "Labels you set show to other mail apps and tools on the server, and their keywords show here as labels. The server must allow custom keywords.",
+  "settings_account_server_drafts": "Keep drafts on the server",
+  "settings_account_server_drafts_help": "Drafts are also saved in the account's Drafts folder, so other mail apps and tools see them and can change them. Off, drafts stay on this computer.",
   "settings_account_make_default": "Default sending account",
   "settings_account_make_default_help": "Used when writing from All Inboxes",
   "settings_account_name": "Sender name",

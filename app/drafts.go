@@ -41,22 +41,75 @@ func (p *mailPage) draftsView() {
 	// The empty state goes over the list, not in it, as the mail list's: in an
 	// empty list it collapses to nothing once the list's items change (#1160).
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
-			// made anew as the draft or what is worked out of it changes
-			live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
-				d := p.draftByID(d.ID)
-				p.draftRow(d)
-				r.Element().ContextMenu(func(m *ui.Menu) {
-					m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
-						defer live.Bump()
-						p.deleteDraft(d.ID)
+		live.On(func() bool { return len(p.serverDrafts) > 0 }, func(hasServer bool) {
+			if !hasServer {
+				kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
+					// made anew as the draft or what is worked out of it changes
+					live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
+						d := p.draftByID(d.ID)
+						p.draftRow(d)
+						r.Element().ContextMenu(func(m *ui.Menu) {
+							m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
+								defer live.Bump()
+								p.deleteDraft(d.ID)
+							})
+						})
+					})
+				}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
+					RowStyle(style.Padding(th.Space(2.5), th.Space(2))).
+					Style(style.Grow(1), style.Padding(0, th.Space(2)))
+				return
+			}
+			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Padding(0, th.Space(2))).Children(func() {
+					live.Show(func() bool { return len(p.drafts) > 0 }, func() {
+						kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
+							live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
+								d := p.draftByID(d.ID)
+								p.draftRow(d)
+								r.Element().OnClick(func() {
+									if p.serverDraftSel != 0 {
+										p.serverDraftSel = 0
+										p.a.route.ThreadID, p.a.route.MessageID = 0, 0
+										p.reader.sync(false)
+										live.Bump()
+									}
+								}).ContextMenu(func(m *ui.Menu) {
+									m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
+										defer live.Bump()
+										p.deleteDraft(d.ID)
+									})
+								})
+							})
+						}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
+							RowStyle(style.Padding(th.Space(2.5), th.Space(2)))
+					})
+					kit.Text(i18n.T("mail.draft.on_server"), t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Padding(th.Space(3), th.Space(2), th.Space(1.5), th.Space(2)))
+					live.On(func() string { return fmt.Sprint(p.serverDrafts, p.serverDraftSel) }, func(string) {
+						for _, m := range p.serverDrafts {
+							m := m
+							row := kit.Pressable(kit.PressableOpts{
+								Selected: p.serverDraftSel == m.ID,
+								OnClick: func() {
+									defer live.Bump()
+									p.selectServerDraft(m)
+								},
+							}).Style(style.Width(style.Fill), style.Padding(th.Space(2.5), th.Space(2)))
+							row.ContextMenu(func(menu *ui.Menu) {
+								menu.Item(i18n.T("reader.edit_draft")).OnClick(func() {
+									defer live.Bump()
+									p.a.openServerDraft(m.ID)
+								})
+							})
+							row.Children(func() {
+								p.serverDraftRow(m)
+							})
+						}
 					})
 				})
 			})
-		}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
-			RowStyle(style.Padding(th.Space(2.5), th.Space(2))).
-			Style(style.Grow(1), style.Padding(0, th.Space(2)))
-		live.Show(func() bool { return len(p.drafts) == 0 && !p.list.loading }, func() {
+		})
+		live.Show(func() bool { return len(p.drafts) == 0 && len(p.serverDrafts) == 0 && !p.list.loading }, func() {
 			listEmpty(kit.EmptyOpts{Icon: "file-pen", Title: i18n.T("mail.empty")})
 		})
 	})
@@ -93,6 +146,44 @@ func (p *mailPage) setDrafts() {
 	if !found {
 		p.draftSel = 0
 	}
+	if p.serverDraftSel != 0 && !slices.ContainsFunc(p.serverDrafts, func(m core.MessageSummary) bool { return m.ID == p.serverDraftSel }) {
+		p.serverDraftSel = 0
+		p.a.route.ThreadID, p.a.route.MessageID = 0, 0
+		p.reader.sync(false)
+	}
+}
+
+// selectServerDraft opens an un-adopted foreign server draft in the reader,
+// where 编辑草稿 turns it into a Godwit draft.
+func (p *mailPage) selectServerDraft(m core.MessageSummary) {
+	p.draftSel = 0
+	p.serverDraftSel = m.ID
+	p.a.route.ThreadID, p.a.route.MessageID = m.ThreadID, m.ID
+	p.reader.sync(false)
+}
+
+// serverDraftRow shows an un-adopted draft stored in the account's server
+// Drafts folder using the same compact layout as draftRow.
+func (p *mailPage) serverDraftRow(m core.MessageSummary) {
+	c := ui.Current()
+	t, th := theme.Of(), ui.Untrack(c.Theme)
+	lead := cmp.Or(recipients(m.To), m.FromName, displayName(m.From))
+	var img ui.ImageSource
+	if len(m.To) > 0 {
+		img = p.addrAvatar(m.To[0], 0)
+	} else if m.From != "" {
+		img = p.addrAvatar(m.From, 0)
+	}
+	withAvatar(lead, img, func() {
+		ui.Row().Style(style.Gap(th.Space(1.5))).Children(func() {
+			ui.Text(cmp.Or(lead, i18n.T("mail.no_recipient"))).Style(style.FontWeight(500), style.SingleLine(true), style.Grow(1), style.Shrink(1))
+			kit.Text(listTime(p.a.clock.Now(), m.Date), t.Text.Xs).Style(style.TextColor(t.Muted))
+		})
+		ui.Text(cmp.Or(m.Subject, i18n.T("mail.no_subject"))).Style(style.SingleLine(true))
+		if m.Snippet != "" {
+			kit.Text(m.Snippet, t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.SingleLine(true))
+		}
+	})
 }
 
 // accountByID is the loaded account with id.

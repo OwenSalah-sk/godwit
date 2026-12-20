@@ -33,6 +33,7 @@ type ExportedAccount struct {
 	Sync            ExportedSyncRange  `json:"sync"`
 	IMAPPollMinutes int                `json:"imap_poll_minutes,omitempty"` // older versions refuse a file with one
 	LabelKeywords   bool               `json:"label_keywords,omitempty"`
+	ServerDrafts    bool               `json:"server_drafts,omitempty"`
 	AIInstructions  string             `json:"ai_instructions,omitempty"`
 	Signature       *ExportedSignature `json:"signature,omitempty"`
 }
@@ -132,6 +133,7 @@ func (s *Service) ExportAccounts(ctx context.Context) ([]byte, error) {
 			Sync:            ExportedSyncRange{Limit: acc.Sync.Limit, Months: acc.Sync.Months},
 			IMAPPollMinutes: acc.IMAPPollMinutes,
 			LabelKeywords:   acc.LabelKeywords,
+			ServerDrafts:    acc.ServerDrafts,
 			AIInstructions:  acc.AIInstructions,
 			Signature:       expSig,
 		})

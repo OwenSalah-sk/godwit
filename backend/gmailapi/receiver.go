@@ -1174,6 +1174,13 @@ func (r *Receiver) applyAppend(ctx context.Context, op backend.Append) (backend.
 			return backend.Result{Outcome: backend.Done, Ref: have[0]}, nil
 		}
 	}
+	if op.Flags.Draft || op.To == "DRAFT" {
+		id, err := r.c.createDraft(ctx, op.Raw)
+		if err != nil {
+			return mapApplyErr(err)
+		}
+		return backend.Result{Outcome: backend.Done, Ref: backend.MessageRef(id)}, nil
+	}
 	var labels []string
 	if op.To != "" && op.To != AllMailRef {
 		labels = append(labels, string(op.To))

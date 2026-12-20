@@ -144,6 +144,7 @@ NewDraft
 NewMailtoDraft
 OpenDraft
 OpenMessage
+OpenServerDraft
 PendingLabels
 PendingMCPSends
 PendingOps

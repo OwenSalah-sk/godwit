@@ -329,6 +329,10 @@ func (cl *Client) FirstTimeRecipients(ctx context.Context, addrs []string) ([]st
 	return call[[]string](cl, ctx, "FirstTimeRecipients", addrs)
 }
 
+func (cl *Client) FlushServerDraft(ctx context.Context, draftID int64) error {
+	return callErr(cl, ctx, "FlushServerDraft", draftID)
+}
+
 func (cl *Client) ForgetImageFailure(urls []string) {
 	callVoid(cl, context.Background(), "ForgetImageFailure", urls)
 }
@@ -575,6 +579,10 @@ func (cl *Client) NewProgramDraft(ctx context.Context, accountID int64, mode str
 
 func (cl *Client) NewProgramMailtoDraft(ctx context.Context, accountID int64, link string) (core.Draft, error) {
 	return call[core.Draft](cl, ctx, "NewProgramMailtoDraft", accountID, link)
+}
+
+func (cl *Client) OpenServerDraft(ctx context.Context, messageID int64) (int64, error) {
+	return call[int64](cl, ctx, "OpenServerDraft", messageID)
 }
 
 func (cl *Client) OpenThread(ctx context.Context, threadID int64, messageID int64) (core.OpenedThread, error) {

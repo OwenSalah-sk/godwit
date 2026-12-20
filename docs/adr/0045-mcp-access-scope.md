@@ -110,6 +110,7 @@ status: proposed
 - `mcpserver` 的 `instructions` 加一句：「The user may have limited which accounts and folders these tools reach; mail outside that scope does not appear.」让模型知道看不到某些邮件是正常的，不去猜原因；不说范围是什么。`list_accounts` 的描述改为「List the mail accounts these tools can reach」。
 - `rpc/roles.go` 的 `mcpMethods` 注释补一句：这些方法只返回用户给的访问范围内的数据（ADR 0045），其余行为不变。白名单本身不变。
 - 范围是读控制，不是隔离：同一个系统用户的程序可以用 `full` 绕过。设置页写明这一点。
+- 账户打开「草稿也存到服务器」后，`mcp` 写的草稿也会存到那个账户的草稿文件夹（[0050](0050-server-drafts.md)）；上面「草稿写入不出本机」只对没打开的账户成立。
 
 ## 测试计划
 

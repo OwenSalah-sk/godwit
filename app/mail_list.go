@@ -132,8 +132,10 @@ type mailPage struct {
 	outbox                   []outboxEntry           // every account's
 	scheduled                []outboxEntry           // every account's, sent later (isScheduled); not in outbox
 	drafts                   []core.Draft            // the drafts folder's account's (every account's in allDrafts), when it shows
+	serverDrafts             []core.MessageSummary   // un-adopted drafts in the account's server Drafts folder (#1042)
 	draftCount               int                     // every account's but archives', for the sidebar
 	draftSel                 int64                   // the draft the pane shows; 0 for none
+	serverDraftSel           int64                   // the selected foreign server draft message ID; 0 for none
 	draftView                map[int64]draftInfo     // by draft, made when the drafts load
 	sending                  draftSend               // the pane's send in flight, or awaiting warnings' acknowledgement
 	accOpen                  map[int64]*bool         // account groups unfolded in the sidebar, by account
@@ -476,6 +478,7 @@ func (p *mailPage) reloadList(cached bool) {
 		p.main.reset()
 		p.closeSearch()
 		p.draftSel = 0
+		p.serverDraftSel = 0
 		p.sending.ask = false // a warnings dialog does not outlive its view
 		want, toEnd = 0, false
 	}
@@ -495,6 +498,7 @@ func (p *mailPage) reloadList(cached bool) {
 		outbox       []outboxEntry
 		scheduled    []outboxEntry
 		drafts       []core.Draft
+		serverDrafts []core.MessageSummary
 		draftCount   int
 		items        []mailItem
 		cursor       string
@@ -594,6 +598,25 @@ func (p *mailPage) reloadList(cached bool) {
 					drafts[i].HTML, err = a.svc.InlineSignatureImages(ctx, drafts[i].HTML)
 				}
 			}
+			for _, id := range ids {
+				if err != nil {
+					break
+				}
+				for _, f := range folders[id] {
+					if f.Role == "drafts" && f.ID != 0 {
+						page, perr := a.svc.ListMessages(ctx, core.View{FolderID: f.ID}, "", 200)
+						if perr != nil {
+							err = perr
+							break
+						}
+						serverDrafts = append(serverDrafts, page.Items...)
+						break
+					}
+				}
+			}
+			slices.SortStableFunc(serverDrafts, func(x, y core.MessageSummary) int {
+				return cmp.Or(y.Date.Compare(x.Date), cmp.Compare(y.ID, x.ID))
+			})
 		default:
 			items, cursor, err = fetchItems(ctx, a.svc, v, threads, "", want, toEnd)
 		}
@@ -617,7 +640,7 @@ func (p *mailPage) reloadList(cached bool) {
 			p.main.reset() // thread IDs and message IDs do not mix
 			p.clearLeaving()
 		}
-		p.folders, p.drafts, p.threads = folders, drafts, threads
+		p.folders, p.drafts, p.serverDrafts, p.threads = folders, drafts, serverDrafts, threads
 		if counts {
 			p.outbox, p.scheduled = outbox, scheduled
 			p.draftCount = draftCount
@@ -1661,8 +1684,17 @@ func (p *mailPage) Content() {
 			})
 		}, func() {
 			kit.Panel(r).Style(style.Grow(1)).Children(func() {
-				live.On(p.isDraftsView, func(drafts bool) {
-					if drafts {
+				live.On(func() string {
+					switch {
+					case p.isDraftsView() && p.serverDraftSel != 0:
+						return "reader"
+					case p.isDraftsView():
+						return "draft"
+					default:
+						return "reader"
+					}
+				}, func(mode string) {
+					if mode == "draft" {
 						live.Page(p.draftPane)
 					} else {
 						p.reader.view()

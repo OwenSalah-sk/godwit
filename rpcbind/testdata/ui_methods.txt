@@ -17,6 +17,7 @@ DraftAttachmentFiles
 DraftImageFiles
 ExportAccountsFile
 FetchAttachmentsStream
+FlushServerDraft
 ForgetImageFailure
 GetMessageLazyImages
 ImportAccountsFile

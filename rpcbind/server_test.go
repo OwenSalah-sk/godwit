@@ -810,6 +810,30 @@ func TestAuditResendFailureStopsCall(t *testing.T) {
 	assert.Equal(t, "failed", outboxState(t, e.Svc, acc.ID, id), "not re-queued")
 }
 
+// Turning on ServerDrafts through the Local API (full role) writes an
+// audit_log row, since from then on drafts leave the machine unattended;
+// leaving it unchanged or turning it off does not.
+func TestAuditServerDraftsFullAPI(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	acc := e.AddAccount(t, "alice@example.com")
+	full := dial(t, listen(t, e.Svc), rpc.RoleFull)
+
+	on, off := true, false
+	var updated core.Account
+	require.NoError(t, full.Call(ctx, "UpdateAccount", &updated, acc.ID, core.AccountPatch{ServerDrafts: &on}))
+	assert.True(t, updated.ServerDrafts)
+	require.NoError(t, full.Call(ctx, "UpdateAccount", &updated, acc.ID, core.AccountPatch{ServerDrafts: &on}))
+	require.NoError(t, full.Call(ctx, "UpdateAccount", &updated, acc.ID, core.AccountPatch{ServerDrafts: &off}))
+	assert.False(t, updated.ServerDrafts)
+
+	rows := auditRows(t, e.DataDir)
+	require.Len(t, rows, 1, "only the false -> true transition is audited")
+	assert.Equal(t, "local_api", store.Str(rows[0][0]))
+	assert.Equal(t, "UpdateAccount", store.Str(rows[0][1]))
+	assert.Equal(t, acc.ID, store.Int(rows[0][2]))
+}
+
 // A program raising 邮件总结 to 收到就总结, which sends mail to the model
 // service unattended from then on, is audited; the other levels are not.
 func TestAuditSummaryOnArrival(t *testing.T) {

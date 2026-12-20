@@ -685,3 +685,32 @@ func TestSendServerErrorIsUncertain(t *testing.T) {
 		}
 	}
 }
+
+func TestAppendDraftUsesDraftsCreate(t *testing.T) {
+	srv := gmailapitest.Start(t)
+	r := gmailapi.New(gmailapi.Config{
+		BaseURL: srv.URL(),
+		Credentials: func(context.Context) (backend.Credentials, error) {
+			return backend.Credentials{Username: "alice@gmail.com", Token: srv.Token()}, nil
+		},
+	})
+	defer r.Close()
+
+	raw := backendtest.Message("draft@example.com", "hello draft")
+	res, err := r.Apply(t.Context(), backend.Append{
+		To:        "DRAFT",
+		Raw:       raw,
+		Flags:     backend.Flags{Seen: true, Draft: true},
+		MessageID: "draft@example.com",
+	})
+	if err != nil {
+		t.Fatalf("Apply(Append draft): %v", err)
+	}
+	if res.Outcome != backend.Done || res.Ref == "" {
+		t.Fatalf("Apply(Append draft) = %+v, want Done with ref", res)
+	}
+	found, err := r.Find(t.Context(), "DRAFT", "draft@example.com", 0)
+	if err != nil || len(found) != 1 || found[0] != res.Ref {
+		t.Fatalf("Find(DRAFT) = %v, %v; want [%s]", found, err, res.Ref)
+	}
+}
