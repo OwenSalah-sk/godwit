@@ -52,6 +52,12 @@ type harness struct {
 	mu    sync.Mutex
 	queue []func()
 	logs  []string // what the App logged
+
+	win *ui.Context // tt's window, for inWindow
+	// inWindow posts what the App posts into the window, where the next
+	// frame runs it with no Bump of drain's, as the app's window does
+	// (win.Update): for counting the work as it is outside the tests.
+	inWindow bool
 }
 
 func newHarness(t *testing.T, setup ...func(*coretest.Env)) *harness {
@@ -124,7 +130,7 @@ func (h *harness) connectUI() {
 
 // mount shows h.app in a new Tester, h.tt.
 func (h *harness) mount() {
-	h.tt = ui.NewTester(h.app.View, 1280, 820)
+	h.tt = ui.NewTester(func() { h.win = ui.Current(); h.app.View() }, 1280, 820)
 	h.mounted = true
 }
 
@@ -229,6 +235,12 @@ func (h *harness) drain() bool {
 		h.mu.Unlock()
 		if len(q) == 0 {
 			return ran
+		}
+		if h.inWindow {
+			for _, f := range q {
+				h.win.Post(f)
+			}
+			return true // they run in the next frame
 		}
 		for _, f := range q {
 			f()

@@ -117,10 +117,12 @@ func sidebarFolders(acc int64, fs []core.Folder) []sideFolder {
 
 // Sidebar: the page switch; Compose; the unified views; the label and account
 // groups, each foldable; every account's drafts, the outbox and Scheduled
-// while they hold mail.
+// while they hold mail. It is made anew as what it shows changes
+// (sidebarKey): what sidebar reads as it is made goes in sidebarKey.
+// The page switch sits outside so a refresh never drops a click on it.
 func (p *mailPage) Sidebar() {
 	p.a.sidebarHead()
-	sidebarRows(func(press func(bool)) {
+	sidebarRowsOn(p.sidebarKey, func(press func(bool)) {
 		p.sidePress = press
 		ui.OnCleanup(func() { p.sidePress = nil })
 		p.sidebar()

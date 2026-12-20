@@ -21,10 +21,24 @@ var (
 	// shape is the revision Page follows: every Bump but Typed's.
 	shape = ui.NewSignal(uint64(0))
 	typed bool
-	// typings counts Typed calls: a posted function that Typed has had its
-	// Bump (Post).
+	// typings counts Typed and Unchanged calls: a posted function that
+	// called either has had its Bump, or needs none (Post).
 	typings uint64
+	// bumped counts Bump calls: a posted function that already Bumped
+	// needs no bumpSoon after it (Post).
+	bumped uint64
+	// soons tracks a pending bumpSoon per window, so one window hiding
+	// before its frame runs cannot block another window from bumping.
+	soons = map[*ui.Context]*soonState{}
+	// winRefs counts live madeIn registrations per window so closed windows
+	// are removed from soons.
+	winRefs = map[*ui.Context]int{}
 )
+
+type soonState struct {
+	pending bool
+	loop    *ui.FrameLoop
+}
 
 // Rev reads the revision: a binding that calls it runs again after Bump.
 func Rev() uint64 { return rev.Get() }
@@ -46,6 +60,7 @@ func Bump() {
 		}
 		return
 	}
+	bumped++
 	preparing = true
 	for _, p := range prepares {
 		p.fn()
@@ -53,9 +68,53 @@ func Bump() {
 	preparing = false
 	rev.Set(rev.Peek() + 1)
 	if !typed {
+		for _, st := range soons {
+			st.pending = false
+		}
 		shape.Set(shape.Peek() + 1)
 	}
 }
+
+// bumpSoon is Bump in the window's next frame, before it lays out: the
+// results of a burst of reads (a mail opened, a refresh) that land in one
+// frame make the Pages anew once, not once each. Outside the window, or
+// while it is hidden and draws no frames, it is Bump.
+func bumpSoon() {
+	// Checked before pending: a window hidden since it asked for the frame
+	// draws none until it shows, which would leave pending set till then.
+	if win == nil || !inWindow() || ui.Current().WindowHidden().Peek() {
+		Bump()
+		return
+	}
+	c := ui.Current()
+	st := soons[c]
+	if st != nil && st.pending {
+		return
+	}
+	if st == nil {
+		st = &soonState{}
+		soons[c] = st
+	}
+	st.pending = true
+	if st.loop != nil {
+		if st.loop.Start(); st.loop.Running() {
+			return
+		}
+	}
+	// The first time in this window, or its loop went with the component
+	// that made it.
+	st.loop = ui.OnFrame(func(ui.Frame) bool {
+		if st.pending {
+			Bump()
+		}
+		return false
+	})
+}
+
+// Unchanged tells Post that the posted function running changed no state
+// a binding reads: no Bump follows it. For a function that only notes
+// what a refresh will read later, or found what it read as it was.
+func Unchanged() { typings++ }
 
 // Typed is Bump for state that typing changed: the bindings follow it, but
 // a Page is not made anew, which would take the focus from the field typed in.
@@ -80,8 +139,11 @@ func Page(fn func()) {
 	ui.DynamicOn(shape.Get, func(uint64) { fn() })
 }
 
-// PageOn checks key on each page refresh but not while typing. Only a
-// changed key rebuilds the elements, so a dialog can keep its panel.
+// PageOn is Page made anew only as key's value changes: key is read after
+// every Bump but Typed's, as a Page is made, and fn makes the elements for
+// its value. For a part whose remake costs, keyed by a cheap sum of all it
+// reads as it is made, or one that must keep its elements (a dialog keeping
+// its panel); text typed elsewhere reads no key.
 func PageOn[K comparable](key func() K, fn func(K)) {
 	madeIn(ui.Current())
 	ui.DynamicOn(func() K {
@@ -94,9 +156,17 @@ func PageOn[K comparable](key func() K, fn func(K)) {
 // goes: a window gone holds nothing past it.
 func madeIn(c *ui.Context) {
 	win = c
+	winRefs[c]++
 	ui.OnCleanup(func() {
 		if win == c {
 			win = nil
+		}
+		if winRefs[c]--; winRefs[c] <= 0 {
+			delete(winRefs, c)
+			if st := soons[c]; st != nil {
+				st.pending = false
+				delete(soons, c)
+			}
 		}
 	})
 }
@@ -267,18 +337,41 @@ func Sync() {
 }
 
 // Post is post, the UI thread's queue, with a Bump after each function,
-// unless it Typed: text streaming in reaches the bindings without a Page
-// made anew per piece.
+// unless it Typed (text streaming in reaches the bindings without a Page
+// made anew per piece) or was Unchanged. The Bump comes in the next frame,
+// one for all the functions that ran before it (bumpSoon).
 func Post(post func(func())) func(func()) {
 	return func(fn func()) {
 		post(func() {
-			n := typings
+			n, b := typings, bumped
 			fn()
-			if typings == n {
-				Bump()
+			if typings == n && bumped == b {
+				bumpSoon()
 			}
 		})
 	}
+}
+
+// Topic is a revision of its own, for state that changes often and that
+// few bindings read (a sync's status): a binding that reads it with Get
+// runs again after its Bump, and no Page is made anew.
+type Topic struct{ rev *ui.Signal[uint64] }
+
+// NewTopic returns a Topic.
+func NewTopic() *Topic { return &Topic{rev: ui.NewSignal(uint64(0))} }
+
+// Get reads the topic's revision: a binding that calls it runs again after
+// the topic's Bump.
+func (t *Topic) Get() uint64 { return t.rev.Get() }
+
+// Bump tells the topic's bindings that its state changed. Outside the
+// window it runs in the window, as Bump does.
+func (t *Topic) Bump() {
+	if win != nil && !inWindow() {
+		win.Post(t.Bump)
+		return
+	}
+	t.rev.Set(t.rev.Peek() + 1)
 }
 
 // H is fn as a handler that changed state: it Bumps after fn runs. A nil

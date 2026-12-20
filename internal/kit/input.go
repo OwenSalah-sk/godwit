@@ -283,11 +283,24 @@ var FieldOf = func(value any) any { return nil }
 // focused is the field whose text control has the focus; gen counts the
 // controls that took it, so a blur followed by its successor keeps it.
 // sel reads that control's selection, for a text control made anew in its
-// place to take over (nil for a control with none).
+// place to take over (nil for a control with none). heir is the control
+// made last for the field while it had the focus: the one the focus goes to
+// as the control holding it goes (KeepFocus).
 var focused struct {
 	field any
 	gen   int
 	sel   func() (int, int)
+	heir  *heir
+}
+
+// heir is a control made anew for the field that had the focus, with the
+// selection it takes over from the control it replaces (had: both are text
+// controls).
+type heir struct {
+	el         ui.Element
+	cr         caret
+	start, end int
+	had        bool
 }
 
 // caret is a text control's selection, to read and to set: the same for
@@ -313,6 +326,12 @@ var handover = ui.FocusOptions{PreventScroll: true}
 // stood for the same field, and follows the focus from then on: a control
 // made anew, as its page is, takes the focus over. field is any comparable
 // name of what el edits; nil does nothing. UI thread only.
+//
+// The control made anew takes the focus, and the selection of a text
+// control, as the one it replaces goes, in the same change: a key pressed
+// before the next frame reaches it, and is not lost with the control that
+// goes. One that had the focus and went before this one was made has
+// handed it over to no one: it is given once this one is mounted.
 func KeepFocus(el ui.Element, field any) { keepFocusAt(el, field, caret{}) }
 
 func keepFocusAt(el ui.Element, field any, cr caret) {
@@ -320,6 +339,7 @@ func keepFocusAt(el ui.Element, field any, cr caret) {
 		return
 	}
 	c := ui.Current()
+	var mine *heir
 	if focused.field == field {
 		focused.gen++
 		gen := focused.gen
@@ -327,6 +347,8 @@ func keepFocusAt(el ui.Element, field any, cr caret) {
 		if had { // the one it replaces, read as this one is made
 			start, end = focused.sel()
 		}
+		mine = &heir{el, cr, start, end, had}
+		focused.heir = mine
 		c.Post(func() { // once mounted: focusing while made moves the focus mid-build
 			if focused.gen == gen { // no control took the focus meanwhile
 				el.Focus(handover)
@@ -350,6 +372,21 @@ func keepFocusAt(el ui.Element, field any, cr caret) {
 				focused.field, focused.sel = nil, nil
 			}
 		})
+	})
+	// Made anew with its page, el goes once the page's new controls are
+	// made, while it still has the focus: the heir made for its field
+	// takes the focus now, fully made, rather than from a function posted
+	// for the next frame, which a key pressed meanwhile would come before.
+	ui.OnCleanup(func() {
+		if h := focused.heir; h != nil && h != mine && focused.field == field && h.el.Valid() && ui.Untrack(el.Focused) {
+			h.el.Focus(handover)
+			if h.had {
+				h.cr.set(h.start, h.end)
+			}
+		}
+		if focused.heir == mine {
+			focused.heir = nil // holds no window past it
+		}
 	})
 }
 

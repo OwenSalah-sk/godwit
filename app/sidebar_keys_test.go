@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -83,6 +84,35 @@ func TestSidebarArrowKeys(t *testing.T) {
 	h.drain()
 	if h.app.route.View != stops[i+1] {
 		t.Fatalf("↓ after → changed the view to %v", h.app.route.View)
+	}
+}
+
+// A key pressed as the sidebar is made anew, before the next frame (as a
+// function posted to the window or the key before makes it anew), reaches
+// the row made in place of the one with the focus, which steps from its
+// view as the row it replaced would: it was not laid out yet.
+func TestSidebarArrowKeyAsMadeAnew(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com", "carol@example.com")
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "Invoice March", "pay"))
+	h.syncNow(accs[0])
+	h.waitMail("a thread", func() bool { return len(h.items()) == 1 })
+	h.click("Invoice March") // the list takes the keys
+	h.drain()
+	stops := h.app.mail.sideStops()
+	i := slices.Index(stops, h.app.route.View)
+	if i < 0 || i+3 >= len(stops) {
+		t.Fatalf("view %v at %d of %v", h.app.route.View, i, stops)
+	}
+	h.tt.Key(0, ui.KeyLeft)
+	h.drain()
+	h.tt.Frame()
+	for step := 1; step <= 3; step++ {
+		h.app.mail.draftCount++ // what the sidebar shows, as a load changes it:
+		live.Bump()             // it is made anew at once, its rows not laid out
+		h.tt.Key(0, ui.KeyDown)
+		if h.app.route.View != stops[i+step] {
+			t.Fatalf("↓ %d as the sidebar was made anew went to %v, want %v", step, h.app.route.View, stops[i+step])
+		}
 	}
 }
 

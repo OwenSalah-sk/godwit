@@ -268,12 +268,11 @@ func (a *App) syncStatus(hs []syncHealth, hasAlert bool) (ui.Element, bool) {
 // titleSync is the sync chip at the title bar's end while the sidebar, whose
 // foot holds it, is folded: a failing account stays in sight, its menu below.
 func (a *App) titleSync() {
-	tick := minuteTick()
 	live.On(func() string {
 		if !a.sidebarHidden || a.route.Page == PageSettings {
 			return "" // the sidebar's foot shows it
 		}
-		return a.syncKey(tick)
+		return a.syncKey()
 	}, func(key string) {
 		if key == "" {
 			return

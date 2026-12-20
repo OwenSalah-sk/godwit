@@ -182,6 +182,8 @@ func TestSummaryChunkKeepsTheHead(t *testing.T) {
 	// Delivered with the gate in place: the summary may begin as it arrives.
 	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Plan", "the plan body"))
 	h.openThread(m.ThreadID)
+	// The thread is read apart from the frame: its summary starts as its body paints.
+	h.until("the summary started", func() bool { st := r.ai[m.ID]; return st != nil && st.summary != nil })
 	next()
 	h.see("第一点要点")
 	for range 5 {

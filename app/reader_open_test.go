@@ -330,6 +330,35 @@ func TestReaderPrefetchedNextPaintsWithoutCall(t *testing.T) {
 	}
 }
 
+// The prefetch's own steps (the wait before it, each read landing, the wait
+// before the row behind) change nothing a binding reads: none of them Bumps,
+// which would make every Page anew for state nothing shows.
+func TestReaderPrefetchBumpsForNothing(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	for _, s := range []string{"One", "Two", "Three"} {
+		h.deliverOne(accs[0], coretest.Msg("bob@example.com", accs[0].Email, s, s+" body"))
+	}
+	p, r := h.app.mail, h.app.mail.reader
+	h.waitMail("three rows", func() bool { return len(p.shown()) == 3 })
+	rows := p.shown()
+	p.open(rows, 1)
+	h.until("the open painted", func() bool { b := r.bodies[r.newestID()]; return b != nil && b.shown })
+	h.settleOpen()
+	h.inWindow = true // as the app's window runs what the App posts
+	ahead, behind := rowRoute(rows[2]), rowRoute(rows[0])
+	h.app.onUI(func() { clear(r.pre.opens); r.prefetchSoon() })
+	h.drain()
+	h.tt.Frame()
+	bumps := live.Rev()
+	h.advance(prefetchAfterPaint)
+	h.until("the row ahead prefetched", func() bool { pf := r.pre.opens[ahead]; return pf != nil && pf.ot != nil })
+	h.advance(prefetchIdle)
+	h.until("both neighbours prefetched", func() bool { pf := r.pre.opens[behind]; return pf != nil && pf.ot != nil })
+	if n := live.Rev() - bumps; n != 0 {
+		t.Errorf("the prefetch Bumped %d times, want none", n)
+	}
+}
+
 // newestID is the newest message the reader shows.
 func (r *reader) newestID() int64 {
 	if m, ok := r.last(); ok {

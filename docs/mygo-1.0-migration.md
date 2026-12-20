@@ -14,6 +14,8 @@
    - `live.Page(fn)`：粗粒度的桥，给 0.x 写法的整块页面（设置、引导、联系人侧栏、Wit 侧栏、邮件侧栏、阅读区的头部和附件等）用：任何状态变化后整块重建，**纯打字除外**（`live.Sig` 绑定字符串时只调 `live.Typed()`，输入框的 `OnChange` 处理器也要用 `live.Typed()`），否则输入框会丢焦点。代价：点开关后整块重建，开关会丢键盘焦点，打开的弹出层会重开。邮件列表、阅读区正文、回复栏输入框等重的或有输入的地方不放进 Page。
    - 依赖状态的结构用 `live.On(key, fn)`：key 是决定"长什么样"的状态摘要（页面、是否在搜索、某行数据的 `fmt.Sprint`），变了才重建那一块。输入框不要放进会频繁重建的块里，否则会丢焦点。
    - 代价：任何改动都会唤醒所有绑定（和 0.x 每帧重建相当）；热点路径以后再换成独立信号。
+   - 重建一次花钱的块（邮件侧栏）用 `live.PageOn(key, fn)`：key 在每次 Bump（打字除外）后才读，和 `Page` 一样不为打字付钱，key 变了才重建。key 要带上这块建出来时读的所有状态，块多读了什么就往 key 里加（`sidebarKey`，`TestSidebarKeyFollowsWhatItShows`）。
+   - 投递进窗口的函数（读的结果、事件）跑完后不立刻 Bump：`live.Post` 把同一帧之前跑的所有函数合成一次 Bump，在下一帧布局前做；窗口隐藏时没有帧，照旧立刻 Bump。投递的函数没改任何绑定读的东西（预读、只换缓存）就调 `live.Unchanged()`，不 Bump。变化频繁、只有少数绑定读的状态用 `live.Topic`：绑定里 `Get()`，改了 `Bump()`，不重建 Page（同步状态 `a.syncTopic`）。
 3. **主题**：`theme.ApplySettings(st)` 给窗口装浅色和深色两套 `ui.Theme`（`SetThemes` 跟随系统，或 `SetTheme` 固定一套）；`theme.Of()` 返回 `Adaptive` 令牌，每个颜色是 `style.LightDark` 对，绘制时按当前外观取色，所以只创建一次的样式也会跟着深浅色变。`Tokens.Dark` 在自适应令牌里恒为 false，要按外观分支的地方改用 `LightDark` 颜色或在绑定里读 `c.Theme().Dark`。
    - 字号、密度这些尺寸只在视图创建时读一次：它们变化时由根视图按 key 重建。
 
@@ -115,6 +117,7 @@
 - **在窗口外调用 `Bump`**（测试自己的代码、平台回调）：绑定里会调 `ui.Current()`（`theme.Of()` 等），窗口外跑会 panic。`Bump` 发现不在窗口里时改为 `Post` 到最近建过绑定的窗口（`live.win`，窗口里的组件全部销毁时清空）。
 - **`Element.Size()` 每次调用都新建一个信号**：只能在建元素时调一次、存起来，绑定里反复调会一直读到 0（阅读区分段加载、正文高度、滚动位置都踩过）。
 - **`Sig` 的三种写回方式**：字符串用 `Typed`（不重建 Page，打字不丢焦点），其余 Bump；`SigChoice` 一律 Bump（下拉框、单选、标签页选的是字符串也要重建依赖它的块）；`SigTyped` 一律 `Typed`（滑块，方向键连续改值时不重建 Page、不丢焦点）。
+- **重建时焦点立刻交给新控件**：有焦点的旧控件在重建中被清理时，`kit.KeepFocus` 当场把焦点交给同一字段最新建的控件，所以下一帧之前按下的键不会随旧控件丢掉（`TestKeyReachesControlMadeAnew`、`TestTypingReachesFieldMadeAnew`）；文本框的光标（选区）一并交过去，键落在原来的光标处（`TestTypingAtCaretReachesFieldMadeAnew`）。交接不滚动（`FocusOptions{PreventScroll}`，`TestKeepFocusDoesNotScroll`）。刚重建、还没排版的行站在同一视图的行上次排版的位置，侧栏方向键按这个位置排序（`TestSidebarArrowKeyAsMadeAnew`）。
 - **Page 重建后的焦点**：`kit.KeepFocus(el, field)` 让同一字段新建的控件接过焦点（`c.Post` 里聚焦，用代数防止旧的投递抢焦点）；`kit` 的 `Input`、`TextArea`、`Switch`、`Checkbox`、`Select` 通过 `kit.FieldOf`（app 里设为 `live.FieldOf`）自动这样做。失焦时要做的事（规范化地址、拉模型列表）用 `kit.OnBlur(el, field, fn)`：重建时焦点交给新控件不算失焦，否则会"失焦 → 保存 → 重建 → 又失焦"循环。
 - **Page 重建后的滚动位置**：`live.Page`、`PageOn`、`DynamicOn` 里的 `ui.ScrollView()` 每次重建都是新元素，滚动位置在元素里，所以从顶部开始（同步状态、新邮件、开关一变就会触发；设置页、侧栏都踩过）。在 Page 之外放一个 `kit.ScrollKeeper`，用 `keep.Track(ui.ScrollView()…, key)` 包住容器：同一个 key 的新容器接着旧容器滚到的位置，换 key（换了一页）从顶部开始，`Reset()` 让下一个从顶部开始（`TestSettingsKeepsScroll`、`TestSidebarKeepsScroll`）。`kit.KeepFocus` 交接焦点时用 `PreventScroll`：滚走的用户不会被拉回有焦点的控件（`TestKeepFocusDoesNotScroll`、`TestSettingsScrollIgnoresFocusedControl`）。
 - **测试里直接调用改状态的方法**（`p.openDialog`、`r.toggle`、`p.BreadcrumbUp`、`h.app.back`）或直接改字段后，都要 `live.Bump()`。平台入口（`BeforeClose`、`SignatureHTML`、`SignatureLink`）和富文本/Markdown 的 `OnLink`（`openLink`）现在自己 Bump。
