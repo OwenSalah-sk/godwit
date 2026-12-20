@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,6 +92,13 @@ func TestSecurityScannerPollLooksOnlyAfterAWrite(t *testing.T) {
 
 func TestHookPollLooksOnlyAfterAWrite(t *testing.T) {
 	clock := useFakeClock(t)
+	var idle atomic.Int64
+	setPluginHook(t, func(stage, name string) error {
+		if stage == "hook.idle" && name == "rec" {
+			idle.Add(1)
+		}
+		return nil
+	})
 	s := newMailContextService(t)
 	startTestPlugin(t, s, "rec", hookPerms, recorder)
 	add := func(subject string) {
@@ -101,8 +109,22 @@ func TestHookPollLooksOnlyAfterAWrite(t *testing.T) {
 	add("one")
 	s.notifyHooks()
 	waitLog(t, s, "rec", 1)
-	clock.tick() // its cursor moved: the poll looks, and finds nothing
-	time.Sleep(100 * time.Millisecond)
+	// Wait for every consumer (rec and built-in rules) to finish "one", then
+	// for rec to complete an empty look with no intervening store writes.
+	require.Eventually(t, func() bool {
+		rows, err := s.db.Query(bg, `SELECT (SELECT max(seq) FROM events_log),
+			(SELECT min(seq) FROM (SELECT seq FROM plugin_cursors UNION ALL SELECT seq FROM event_cursors))`)
+		require.NoError(t, err)
+		return store.Int(rows.Values[0][0]) == store.Int(rows.Values[0][1])
+	}, 5*time.Second, 5*time.Millisecond, "every cursor moved past one")
+	// Invalidate any earlier idle mark so the next poll is guaranteed to run
+	// an empty look after every consumer finished "one".
+	seen := idle.Load()
+	storeWrite(t, s)
+	require.Eventually(t, func() bool {
+		clock.tick()
+		return idle.Load() > seen
+	}, 5*time.Second, 5*time.Millisecond, "a look with no work")
 
 	rawExec(t, s, `INSERT INTO events_log(type, account_id, message_id, subject, created_at)
 		VALUES ('message.received', 1, 1, 'two', unixepoch())`)

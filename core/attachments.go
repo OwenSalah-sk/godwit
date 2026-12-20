@@ -239,7 +239,8 @@ type attachmentFetcher struct {
 	dialErr   error
 
 	// cacheOnly serves only parts already on this device: get never dials
-	// the account's server (an mcp caller may not download attachments).
+	// the account's server (an mcp caller may not download attachments) and
+	// never waits on the account lock.
 	cacheOnly bool
 
 	// limit is the largest file get returns, downloaded or cached; 0 means
@@ -298,13 +299,35 @@ func (f *attachmentFetcher) get(id int64) (string, AttachmentInfo, error) {
 		return "", AttachmentInfo{}, err
 	}
 	if a.contentHash != "" {
-		// Under the lock deleteLocal holds, and re-read under it: a message
-		// deleted for good meanwhile gets no part written back (ADR 0036).
-		unlock, err := s.lockAccount(f.ctx, a.accountID)
-		if err != nil {
-			return "", AttachmentInfo{}, err
+		if f.cacheOnly {
+			if int64(a.info.Size) > attachLimit {
+				return "", a.info, ErrTooLarge
+			}
+			// An already-extracted part can be read without the lock because
+			// it writes nothing back (ADR 0036).
+			if a.part != "" {
+				if p, err := s.archivePartPath(a); err == nil {
+					if st, err := os.Stat(p); err == nil && !st.IsDir() {
+						return p, a.info, nil
+					}
+				}
+			}
+			// Otherwise try the lock without waiting; if free, re-read and
+			// extract under it so deletion synchronization still holds.
+			unlock, ok := s.tryLockAccount(a.accountID)
+			if !ok {
+				return "", a.info, errNotCached
+			}
+			defer unlock()
+		} else {
+			// Under the lock deleteLocal holds, and re-read under it: a message
+			// deleted for good meanwhile gets no part written back (ADR 0036).
+			unlock, err := s.lockAccount(f.ctx, a.accountID)
+			if err != nil {
+				return "", AttachmentInfo{}, err
+			}
+			defer unlock()
 		}
-		defer unlock()
 		if a, err = s.loadAttachment(f.ctx, id); err != nil {
 			return "", AttachmentInfo{}, err
 		}
@@ -534,6 +557,10 @@ func (s *Service) saveAttachment(ctx context.Context, a attRow, tmp string, n, l
 	return path, nil
 }
 
+func (s *Service) archivePartPath(a attRow) (string, error) {
+	return filepath.Abs(filepath.Join(s.archivePartsDir(a.accountID, a.contentHash), a.part))
+}
+
 // archivePart is a local archive's attachment, extracted from its original
 // into a file beside it (ADR 0036): no cache row, so eviction and clearing the
 // cache leave it, and it is extracted again if gone.
@@ -541,7 +568,7 @@ func (s *Service) archivePart(a attRow) (string, error) {
 	if int64(a.info.Size) > attachLimit {
 		return "", ErrTooLarge
 	}
-	path, err := filepath.Abs(filepath.Join(s.archivePartsDir(a.accountID, a.contentHash), a.part))
+	path, err := s.archivePartPath(a)
 	if err != nil {
 		return "", err
 	}

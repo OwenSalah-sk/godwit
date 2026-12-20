@@ -205,6 +205,7 @@ func TestRecognitionModelSwitch(t *testing.T) {
 	installRecognitionModel(t, h.env.DataDir)
 	h.openSettings("general")
 	h.masking()
+	h.until("its files seen", func() bool { return h.app.pages[PageSettings].(*settingsPage).recognition.installed })
 	h.see(i18n.T("settings.masking.recognition_model.help"))
 	h.click(i18n.T("settings.masking.recognition_model"))
 	h.until("on, with names", func() bool { st := h.app.settings; return st.RecognitionModel && st.MaskCategories.Names.On })

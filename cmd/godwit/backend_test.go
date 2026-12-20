@@ -287,7 +287,9 @@ func TestUIReplacesOutdatedBackend(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the old backend still runs")
 	}
-	if s.count() != 1 {
+	// A slow shutdown past ownerRetry makes the first replacement exit with
+	// exitAnotherOwner, and connectBackend retries until it takes over.
+	if s.count() < 1 {
 		t.Fatalf("%d backends started", s.count())
 	}
 	if h := c.RPC().Hello(); h.Server != "godwit/"+app.Version || !h.UIStarted {

@@ -74,8 +74,8 @@ func (s *Service) RunningPluginForTest(name string) (string, bool) {
 // (before the row points at a new version), "switched" (after) and "load";
 // an error from f stops there, as a crash or failure would. It returns a restore func.
 func SetPluginHookForTest(f func(stage, name string) error) func() {
-	pluginHook = f
-	return func() { pluginHook = nil }
+	storePluginHook(f)
+	return func() { storePluginHook(nil) }
 }
 
 func (s *Service) ExecForTest(q string) error {

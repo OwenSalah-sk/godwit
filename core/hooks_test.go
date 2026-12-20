@@ -71,8 +71,8 @@ const hookPerms = `{"mail":["read"]}`
 // setPluginHook installs f as pluginHook for the test.
 func setPluginHook(t *testing.T, f func(stage, name string) error) {
 	t.Helper()
-	pluginHook = f
-	t.Cleanup(func() { pluginHook = nil })
+	storePluginHook(f)
+	t.Cleanup(func() { storePluginHook(nil) })
 }
 
 // newSyncedEnv has synced INBOX once with one message in it: last_uid > 0,

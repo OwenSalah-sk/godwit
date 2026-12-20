@@ -303,9 +303,12 @@ func TestSettingsAddressBooksGoogleOAuthAndSearch(t *testing.T) {
 	}
 
 	v := p.addressBooks
+	var mu sync.Mutex
 	var added core.AddressBookInput
 	v.add = func(_ context.Context, in core.AddressBookInput) (core.AddressBook, error) {
+		mu.Lock()
 		added = in
+		mu.Unlock()
 		return core.AddressBook{ID: 42, Preset: core.PresetGoogle, Name: "Google", AuthType: "oauth", Username: in.Username, Status: "ok"}, nil
 	}
 
@@ -335,17 +338,25 @@ func TestSettingsAddressBooksGoogleOAuthAndSearch(t *testing.T) {
 	})
 	fo.finish("f2", "alice@gmail.com")
 	h.until("Google CardDAV input submitted", func() bool {
-		return added.OAuthFlowID == "f2" && v.dialog == ""
+		mu.Lock()
+		id := added.OAuthFlowID
+		mu.Unlock()
+		return id == "f2" && v.dialog == ""
 	})
-	if added.Preset != core.PresetGoogle || added.Username != "alice@gmail.com" || added.Client.ID != "777-carddav.apps.googleusercontent.com" || added.Client.Secret != "GOCSPX-carddav" {
-		t.Fatalf("unexpected Google CardDAV input: %+v", added)
+	mu.Lock()
+	gotAdded := added
+	mu.Unlock()
+	if gotAdded.Preset != core.PresetGoogle || gotAdded.Username != "alice@gmail.com" || gotAdded.Client.ID != "777-carddav.apps.googleusercontent.com" || gotAdded.Client.Secret != "GOCSPX-carddav" {
+		t.Fatalf("unexpected Google CardDAV input: %+v", gotAdded)
 	}
 
 	// Re-login on an OAuth address book in reauth_required calls UpdateAddressBookAuth.
 	var reauthedFlow string
 	v.updateAuth = func(_ context.Context, id int64, pw, flow string, _ core.OAuthClient) (core.AddressBook, error) {
 		if id == 42 && pw == "" {
+			mu.Lock()
 			reauthedFlow = flow
+			mu.Unlock()
 		}
 		return core.AddressBook{ID: 42, Preset: core.PresetGoogle, Name: "Google", AuthType: "oauth", Username: "alice@gmail.com", Status: "ok"}, nil
 	}
@@ -365,7 +376,10 @@ func TestSettingsAddressBooksGoogleOAuthAndSearch(t *testing.T) {
 	})
 	fo.finish("f3", "alice@gmail.com")
 	h.until("OAuth reauth completed", func() bool {
-		return reauthedFlow == "f3"
+		mu.Lock()
+		got := reauthedFlow
+		mu.Unlock()
+		return got == "f3"
 	})
 }
 

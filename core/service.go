@@ -753,17 +753,33 @@ func (s *Service) lockAccount(ctx context.Context, id int64) (unlock func(), err
 	return unlock, nil
 }
 
-// acquireAccount is lockAccount leaving a kept connection to the caller.
-func (s *Service) acquireAccount(ctx context.Context, id int64) (unlock func(), err error) {
+func (s *Service) accountLock(id int64) chan struct{} {
 	s.locksMu.Lock()
+	defer s.locksMu.Unlock()
 	if s.locks == nil {
 		s.locks = map[int64]chan struct{}{}
 	}
 	if s.locks[id] == nil {
 		s.locks[id] = make(chan struct{}, 1)
 	}
-	sem := s.locks[id]
-	s.locksMu.Unlock()
+	return s.locks[id]
+}
+
+// tryLockAccount takes the account's sync lock if free, leaving a kept
+// connection untouched. It never waits or invokes beforeLockWait.
+func (s *Service) tryLockAccount(id int64) (unlock func(), ok bool) {
+	sem := s.accountLock(id)
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, true
+	default:
+		return nil, false
+	}
+}
+
+// acquireAccount is lockAccount leaving a kept connection to the caller.
+func (s *Service) acquireAccount(ctx context.Context, id int64) (unlock func(), err error) {
+	sem := s.accountLock(id)
 	select {
 	case sem <- struct{}{}:
 		return func() { <-sem }, nil

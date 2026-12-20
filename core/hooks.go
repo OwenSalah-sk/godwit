@@ -138,9 +138,7 @@ func (s *Service) startHooks(ctx context.Context, rp *runningPlugin, r pluginRow
 		defer end()
 		defer unwake()
 		s.dispatchHooks(hctx, rp, inv, wake)
-		if pluginHook != nil {
-			pluginHook("hook.stopped", rp.p.Name)
-		}
+		_ = callPluginHook("hook.stopped", rp.p.Name)
 	}()
 	return nil
 }
@@ -166,7 +164,7 @@ func (s *Service) dispatchHooks(ctx context.Context, rp *runningPlugin, base plu
 			return err
 		}
 		s.pluginSucceeded(ctx, name, rp.gen)
-		if pluginHook != nil && pluginHook("hook.advance", name) != nil {
+		if callPluginHook("hook.advance", name) != nil {
 			return errStopConsumer // tests: a crash before the cursor moves
 		}
 		return nil
@@ -196,6 +194,7 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 		}
 		if len(evs) == 0 {
 			quiet.none(at)
+			_ = callPluginHook("hook.idle", c.name)
 		}
 		if len(evs) > 0 && before != nil {
 			if err := before(ctx); err != nil {

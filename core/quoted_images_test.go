@@ -27,7 +27,9 @@ func requireQuoteDropsBad(t *testing.T, html string, bad []byte) {
 }
 
 func TestReplyDuringSyncDoesNotWaitForInlineImage(t *testing.T) {
+	prev := replyImageTimeout
 	e, id := quotedFixture(t, `<p>question</p><img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+	replyImageTimeout = prev // keep the production 1.5s cap for this test
 	unlock, err := e.s.lockAccount(bg, e.acc.ID)
 	require.NoError(t, err)
 	defer unlock()

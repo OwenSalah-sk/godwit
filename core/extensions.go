@@ -64,8 +64,24 @@ const (
 )
 
 // pluginHook, if set, runs at "switch" (before the row points at a new
-// version), "switched" (after it) and "load"; an error stops there (tests).
-var pluginHook func(stage, name string) error
+// version), "switched" (after it), "load", "hook.stopped", "hook.advance"
+// and "hook.idle"; an error stops there (tests).
+var pluginHook atomic.Pointer[func(stage, name string) error]
+
+func storePluginHook(fn func(stage, name string) error) {
+	if fn == nil {
+		pluginHook.Store(nil)
+		return
+	}
+	pluginHook.Store(&fn)
+}
+
+func callPluginHook(stage, name string) error {
+	if fn := pluginHook.Load(); fn != nil {
+		return (*fn)(stage, name)
+	}
+	return nil
+}
 
 type pluginRow struct {
 	m                             plugins.Manifest
@@ -313,10 +329,8 @@ func (s *Service) installPlugin(ctx context.Context, srcDir, trust, assetsDigest
 	if err := os.Rename(snap, ver); err != nil { // a fresh path: nothing is replaced
 		return PluginInfo{}, err
 	}
-	if pluginHook != nil {
-		if err := pluginHook("switch", m.Name); err != nil {
-			return PluginInfo{}, err
-		}
+	if err := callPluginHook("switch", m.Name); err != nil {
+		return PluginInfo{}, err
 	}
 	// The switch. If it fails nothing changed: the old version keeps running and
 	// the new directory is removed on the next start or install.
@@ -353,10 +367,8 @@ func (s *Service) installPlugin(ctx context.Context, srcDir, trust, assetsDigest
 	if err != nil {
 		return PluginInfo{}, err
 	}
-	if pluginHook != nil {
-		if err := pluginHook("switched", m.Name); err != nil {
-			return PluginInfo{}, err
-		}
+	if err := callPluginHook("switched", m.Name); err != nil {
+		return PluginInfo{}, err
 	}
 	s.bus.Publish(events.Event{Type: events.PluginsChanged})
 	// Secrets the new version no longer declares are deleted (or stay listed for uninstall).
@@ -596,10 +608,8 @@ func (s *Service) loadPlugin(ctx context.Context, name string, r pluginRow) erro
 	if err := s.loadPluginSecrets(name, r.secretKeys); err != nil {
 		return err // never run with secrets the redaction does not know
 	}
-	if pluginHook != nil {
-		if err := pluginHook("load", name); err != nil {
-			return err
-		}
+	if err := callPluginHook("load", name); err != nil {
+		return err
 	}
 	if r.m.IsNative() {
 		return s.loadNative(ctx, name, r)
