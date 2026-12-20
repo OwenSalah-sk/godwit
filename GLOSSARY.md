@@ -94,6 +94,10 @@ _Avoid_: 发送队列、定时发送
 **来自程序的草稿**（`Draft.FromProgram`）：
 本机 API、`godwit mcp`、插件或 Wit 创建或修改过的草稿，只在本地标记，用户自己改过也保留。会话的回复栏提示程序写好了回复，撰写窗口提醒用户发送前核对；草稿文件夹里显示这个标签，并给出**批准并发送**（`ApproveDraft`）：只发出用户看到的那一版。
 
+**OpenPGP**（`AccountOpenPGP`、`DraftOpenPGP`）：
+用用户自己的 GnuPG 给发出的邮件签名、加密，给收到的邮件验证签名、解密；密钥只在用户的 GnuPG 里，解密的内容不落盘（ADR 0046）。单说「签名」指邮件末尾的签名块，指 OpenPGP 时说「OpenPGP 签名」。
+_Avoid_: PGP 加密（指这项功能时）、数字签名
+
 **纯文本草稿**（`Draft.Format` 为 `plain`）：
 只以 `text/plain; format=flowed` 发出的草稿：引用是 `>` 开头的行，签名在 `-- ` 之后（若开了分隔线）。新草稿的格式取账户的默认（`Account.ComposeFormat`），再取设置的（`Settings.ComposeFormat`）；撰写窗口里可以切换，正文随之转换（ADR 0048）。
 

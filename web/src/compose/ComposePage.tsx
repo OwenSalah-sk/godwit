@@ -52,6 +52,7 @@ import {
 } from "./fields/Fields";
 import { useFileDrop } from "./fileDrop";
 import { Notices } from "./Notices";
+import { OpenPGP } from "./OpenPGP";
 import { CmdK } from "./review/CmdK";
 import { BODY, Review, reviewSummary, Static } from "./review/Review";
 import { SendBar } from "./SendBar";
@@ -438,6 +439,12 @@ function Compose({
   const [pickAlias, setPickAlias] = useState(false); // "Other alias…" open
   const [signatures, setSignatures] = useState(state.signatures);
   const [fromProgram, setFromProgram] = useState(state.fromProgram); // ADR 0043: check before sending
+  const [pgp, setPgp] = useState(state.openpgp); // ADR 0046: signed, encrypted
+  const [pgpLookup, setPgpLookup] = useState<{
+    key: string;
+    missing: string[];
+    failed: boolean;
+  } | null>(null); // recipient key lookup result for the matching recipientsKey
   const [signature, setSignature] = useState(sigOf(state));
   const [quote, setQuote] = useState(state.quote);
   const [quoteHtml, setQuoteHtml] = useState(state.quoteHtml ?? "");
@@ -577,6 +584,7 @@ function Compose({
       setSignatures(l.signatures);
       adoptSender(l);
       setFromProgram(l.fromProgram);
+      setPgp(l.openpgp);
       setSignature(sigOf(l));
       setQuote(l.quote);
       setQuoteHtml(l.quoteHtml ?? "");
@@ -759,6 +767,36 @@ function Compose({
     setBlocked(null);
   };
   const failure = (e: unknown) => toast.error(errorText(e, t));
+  // The recipients without a valid OpenPGP key, read from the local keyring while encryption is asked for.
+  const recipientsKey = JSON.stringify([...f.to, ...f.cc, ...f.bcc]);
+  const recipientCount = f.to.length + f.cc.length + f.bcc.length;
+  const needPgpCheck = pgp.available && pgp.encrypt !== "off" && recipientCount > 0;
+  const curPgpLookup = pgpLookup && pgpLookup.key === recipientsKey ? pgpLookup : null;
+  const pgpMissing = curPgpLookup?.missing ?? [];
+  const pgpCheckFailed = curPgpLookup?.failed ?? false;
+  const pgpChecking = needPgpCheck && !curPgpLookup;
+  useEffect(() => {
+    const addrs = JSON.parse(recipientsKey) as string[];
+    if (!pgp.available || pgp.encrypt === "off" || addrs.length === 0) {
+      setPgpLookup(null);
+      return;
+    }
+    let live = true;
+    const id = setTimeout(() => {
+      api.openPGPMissing(addrs).then(
+        (m) => {
+          if (live) setPgpLookup({ key: recipientsKey, missing: m ?? [], failed: false });
+        },
+        () => {
+          if (live) setPgpLookup({ key: recipientsKey, missing: [], failed: true });
+        },
+      );
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [recipientsKey, pgp.available, pgp.encrypt]);
   // Plugins warned and none blocked: Send reads 仍然发送 and goes ahead despite the warnings.
   const warned = warnings.list.length > 0 && !blocked;
 
@@ -819,6 +857,7 @@ function Compose({
           setF(snapshot);
           setSender(next);
           setAccounts((previous) => senderAccounts(previous, next));
+          setPgp(change.openpgp); // the new account's key, or none
           setSignature(sigOf(change));
           setSavedAt(fmt(new Date(change.updatedAt)));
         });
@@ -846,6 +885,19 @@ function Compose({
       if (!r || r.conflict) return;
       setSignature(sigOf(r));
       setSavedAt(fmt(new Date(r.updatedAt)));
+    } catch (e) {
+      failure(e);
+    }
+  };
+  // Sign and Encrypt (ADR 0046), saved against the revision as an account switch is.
+  const onOpenPGP = async (sign: boolean, encrypt: string) => {
+    if (!sv) return;
+    try {
+      const r = await sv.run((rev) => api.setOpenPGP(sign, encrypt, rev));
+      if (r && !r.conflict) {
+        setPgp(r.openpgp);
+        setSavedAt(fmt(new Date(r.updatedAt)));
+      }
     } catch (e) {
       failure(e);
     }
@@ -1030,6 +1082,7 @@ function Compose({
         setSignatures(l.signatures);
         adoptSender(l);
         setFromProgram(l.fromProgram);
+        setPgp(l.openpgp);
         setSignature(sigOf(l));
         setQuote(l.quote);
         setQuoteHtml(l.quoteHtml ?? "");
@@ -1436,6 +1489,17 @@ function Compose({
               <div ref={setToolbarSlot} data-toolbar className="contents">
                 {!showEditor && <IdleToolbar t={t} attach={tools} />}
               </div>
+              <OpenPGP
+                state={pgp}
+                missing={pgpMissing}
+                recipients={recipientCount}
+                checking={pgpChecking}
+                checkFailed={pgpCheckFailed}
+                frozen={locked}
+                onChange={onOpenPGP}
+                menu={api.popupMenu}
+                t={t}
+              />
               <SendBar
                 sending={sending}
                 frozen={locked || fromCheck.pending || !!fromCheck.error}

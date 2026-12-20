@@ -651,6 +651,7 @@ func (p *settingsPage) accountView(acc core.Account) {
 	}
 	p.accountSignatureView(acc)
 	p.identitiesSection(acc)
+	p.openpgp.section(a, acc)
 	// The text area is the section's body, with no card around it, as macOS shows a long text.
 	ui.Column().Style(style.Gap(theme.SectionGap)).Children(func() {
 		sectionTitle(i18n.T("settings.account.ai"))

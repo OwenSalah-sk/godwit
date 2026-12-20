@@ -229,6 +229,14 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(w bool) []any { return []any{pick(w, bDraft.ID), rev()} },
 			func(w bool) []any { return []any{pick(w, cDraft.ID), revOf(cDraft.ID)} },
 		},
+		"SetDraftOpenPGP": {
+			func(w bool) []any {
+				return []any{pick(w, bDraft.ID), rev(), core.DraftOpenPGP{Sign: true, Encrypt: core.OpenPGPEncryptOff}}
+			},
+			func(w bool) []any {
+				return []any{pick(w, cDraft.ID), revOf(cDraft.ID), core.DraftOpenPGP{Sign: true, Encrypt: core.OpenPGPEncryptOff}}
+			},
+		},
 		"SetThreadDeadline": {
 			func(w bool) []any {
 				return []any{pick(w, bMsg.ThreadID), core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}}

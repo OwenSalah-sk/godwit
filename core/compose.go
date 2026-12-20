@@ -45,6 +45,9 @@ type Draft struct {
 	// ScheduledFor is the original send time of a scheduled message taken back
 	// from the outbox, or zero if none. SaveDraft ignores this field.
 	ScheduledFor time.Time
+	// OpenPGP is whether it is signed and encrypted when sent: its account's
+	// defaults until SetDraftOpenPGP sets it. SaveDraft ignores this field.
+	OpenPGP DraftOpenPGP
 	// IdentityID is the account's 发件身份 the draft is sent as, 0 for the
 	// account's own address (ADR 0047). SaveDraft takes it only when it
 	// inserts a draft, as one of AccountID's identities; SetDraftFrom
@@ -772,7 +775,7 @@ func (s *Service) GetDraft(ctx context.Context, id int64) (Draft, error) {
 	// An identity of another account (none should be) sends as the account itself.
 	rows, err := s.db.Query(ctx, `SELECT d.account_id, d.mode, d.source_message_id, d.to_addrs, d.cc_addrs, d.bcc_addrs, d.reply_to,
 		d.subject, d.body_html, d.updated_at, d.revision, d.from_program, d.scheduled_for, COALESCE(i.id, 0),
-		COALESCE(a.name, ''), COALESCE(a.email, ''), COALESCE(i.name, ''), COALESCE(i.email, ''), d.format
+		COALESCE(a.name, ''), COALESCE(a.email, ''), COALESCE(i.name, ''), COALESCE(i.email, ''), d.format, d.openpgp_sign, d.openpgp_encrypt
 		FROM drafts d LEFT JOIN accounts a ON a.id = d.account_id LEFT JOIN identities i ON i.id = d.identity_id AND i.account_id = d.account_id
 		WHERE d.id = ? AND `+s.accessScope(ctx).drafts("d"), id)
 	if err != nil {
@@ -795,6 +798,9 @@ func (s *Service) GetDraft(ctx context.Context, id int64) (Draft, error) {
 		return Draft{}, err
 	}
 	if err := s.appleRelayDraft(ctx, &d); err != nil {
+		return Draft{}, err
+	}
+	if d.OpenPGP, err = s.draftOpenPGP(ctx, d.AccountID, r[19], r[20]); err != nil {
 		return Draft{}, err
 	}
 	ar, err := s.db.Query(ctx, "SELECT id, filename, content_type, size, cid FROM draft_attachments WHERE draft_id = ? ORDER BY id", id)
@@ -1213,6 +1219,132 @@ func (s *Service) send(ctx context.Context, draftID, want int64, rs *ruleSend) e
 	}
 }
 
+// preparedSend is a draft rendered into RFC 5322 bytes, ready to be written
+// to the outbox once its revision is checked under the edit lock.
+type preparedSend struct {
+	draft     Draft
+	rcpts     []string
+	slSent    []sqlite.Statement
+	raw       []byte
+	messageID string
+}
+
+// prepareOutgoing expands d, validates it (receive-only, recipient syntax,
+// SimpleLogin/Apple Relay, size limit), seals it with OpenPGP when asked, and
+// renders the message bytes. Running it outside enqueue's locks lets gpg wait
+// for a passphrase without blocking edits, plugins or Wit.
+func (s *Service) prepareOutgoing(ctx context.Context, draftID int64, d Draft, rs *ruleSend) (preparedSend, error) {
+	from := d.From // before an alias rewrites it: the address the user picked
+	if err := s.expandDraft(ctx, &d); err != nil {
+		return preparedSend{}, err
+	}
+	// Keep the draft before SimpleLogin swaps recipients for reverse aliases:
+	// OpenPGP encrypts to the recipients the user addressed (ADR 0046).
+	pgpDraft := d
+	slSent, err := s.simpleLoginOutgoing(ctx, &d) // from an alias: From and recipients as SimpleLogin needs them
+	if err != nil {
+		return preparedSend{}, err
+	}
+	if err := s.appleRelayOutgoing(ctx, &d); err != nil { // to Apple's relay: as it accepts it (ADR 0058)
+		return preparedSend{}, err
+	}
+	rcpts, err := recipients(d) // the envelope has the restored addresses
+	if err != nil {
+		return preparedSend{}, err
+	}
+	cids := mail.CIDs(d.HTML)
+	imgs := map[string]mail.Attachment{}
+	if d.Format != FormatPlain {
+		if imgs, err = s.signatureImages(ctx, cids, false); err != nil {
+			return preparedSend{}, err
+		}
+	}
+	atts, err := s.db.Query(ctx, `SELECT filename, content_type, path, cid, size FROM draft_attachments
+		WHERE draft_id = ? AND (cid IS NULL OR cid IN (SELECT value FROM json_each(?))) ORDER BY id`, draftID, encodeList(cids))
+	if err != nil {
+		return preparedSend{}, err
+	}
+	total := int64(len(d.HTML))
+	if d.Format != FormatPlain {
+		for _, a := range imgs {
+			total += int64(a.Size)
+		}
+	}
+	for _, a := range atts.Values {
+		total += store.Int(a[4])
+	}
+	if total > attachLimit {
+		return preparedSend{}, ErrTooLarge
+	}
+	acc, err := s.account(ctx, d.AccountID)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	if acc.ReceiveOnly {
+		return preparedSend{}, ErrReceiveOnly
+	}
+	if rs != nil && rs.from != "" && !strings.EqualFold(sendAddress(acc, from), rs.from) {
+		return preparedSend{}, ErrStaleDraft // confirmed as another sender (#1082)
+	}
+	// A rule's forward is never signed or encrypted: it goes unattended, with
+	// no one there to give gpg-agent a passphrase (ADR 0046). Checked only
+	// after receive-only and size limits so gpg is not invoked for rejected sends.
+	var pgp *mail.OpenPGP
+	if rs == nil || rs.ruleID == 0 {
+		if pgp, err = s.outgoingOpenPGP(ctx, pgpDraft); err != nil {
+			return preparedSend{}, err
+		}
+	}
+	// From is the account's or its identity's (GetDraft); the envelope sender
+	// stays the account's own address (sendItem).
+	o := mail.Outgoing{From: d.From, ReplyTo: d.ReplyTo,
+		To: d.To, Cc: d.Cc, Bcc: d.Bcc, Subject: d.Subject, HTML: d.HTML, Plain: d.Format == FormatPlain, OpenPGP: pgp}
+	if rs != nil && rs.ruleID != 0 {
+		o.Header = map[string]string{mail.RuleHeader: strconv.FormatInt(rs.ruleID, 10)}
+	}
+	if _, err := s.threadHeaders(ctx, d, &o); err != nil {
+		return preparedSend{}, err
+	}
+	if len(imgs) > 0 {
+		if imgs, err = s.signatureImages(ctx, cids, true); err != nil {
+			return preparedSend{}, err
+		}
+	}
+	for _, a := range atts.Values {
+		data, err := os.ReadFile(store.Str(a[2]))
+		if err != nil {
+			return preparedSend{}, err
+		}
+		part := mail.Attachment{ContentType: store.Str(a[1]), Data: data}
+		if cid := store.Str(a[3]); cid != "" {
+			part.ContentID, part.Inline = cid, true
+			imgs[cid] = part
+		} else {
+			part.Filename = store.Str(a[0])
+			o.Attachments = append(o.Attachments, part)
+		}
+	}
+	for _, cid := range cids {
+		if part, ok := imgs[cid]; ok {
+			o.Related = append(o.Related, part)
+			delete(imgs, cid) // each once, in body order
+		}
+	}
+	date := s.clk().Now()
+	if rs != nil && !rs.at.IsZero() {
+		// Dated when it is due, as it would be if sent then.
+		date = latest(rs.at, date)
+	}
+	raw, messageID, err := mail.Build(o, date)
+	if err != nil {
+		return preparedSend{}, err
+	}
+	if int64(len(raw)) > attachLimit { // encoding, headers and the text part count too
+		return preparedSend{}, ErrTooLarge
+	}
+	return preparedSend{draft: d, rcpts: rcpts, slSent: slSent, raw: raw, messageID: messageID}, nil
+}
+
 // enqueue queues the draft if it is still at revision rev (any, if rev < 0)
 // and the checking plugins are still checked, else errSendChanged. Plugin
 // changes wait from the comparison until the draft is queued. The item holds
@@ -1222,6 +1354,39 @@ func (s *Service) send(ctx context.Context, draftID, want int64, rs *ruleSend) e
 func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []string, rs *ruleSend) error {
 	if err := s.prepareSimpleLoginSend(ctx, draftID, rev); err != nil { // its network before the locks
 		return err
+	}
+	// OpenPGP key lookup and sealing (which may wait up to gpg.UserTimeout for
+	// the user's passphrase) run outside editMu, pluginsMu and runLedger.hold:
+	// snapshot under editMu, build outside all locks, then re-check under lock.
+	var (
+		pre     *preparedSend
+		snapRev int64
+		snapPGP AccountOpenPGP
+	)
+	if rs == nil || rs.ruleID == 0 {
+		s.editMu.Lock()
+		snap, snapErr := s.GetDraft(ctx, draftID)
+		if snapErr == nil {
+			snapErr = s.checkWritable(ctx, draftID)
+		}
+		if snapErr == nil && rev >= 0 && snap.Revision != rev {
+			snapErr = errSendChanged
+		}
+		var pgpCfg AccountOpenPGP
+		if snapErr == nil && (snap.OpenPGP.Sign || snap.OpenPGP.Encrypt != OpenPGPEncryptOff) {
+			pgpCfg, snapErr = s.accountOpenPGP(ctx, snap.AccountID)
+		}
+		s.editMu.Unlock()
+		if snapErr != nil {
+			return snapErr
+		}
+		if snap.OpenPGP.Sign || snap.OpenPGP.Encrypt != OpenPGPEncryptOff {
+			p, err := s.prepareOutgoing(ctx, draftID, snap, rs)
+			if err != nil {
+				return err
+			}
+			pre, snapRev, snapPGP = &p, snap.Revision, pgpCfg
+		}
 	}
 	release, err := s.stopDraftRuns(ctx, draftID) // Wit proposes nothing for the queued draft
 	if err != nil {
@@ -1242,135 +1407,64 @@ func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []str
 	if (rev >= 0 && d.Revision != rev) || !slices.Equal(checkerIDs(s.sendCheckersLocked()), checked) {
 		return errSendChanged
 	}
+	var p preparedSend
+	if pre != nil {
+		if d.Revision != snapRev {
+			return errSendChanged
+		}
+		curPGP, err := s.accountOpenPGP(ctx, d.AccountID)
+		if err != nil {
+			return err
+		}
+		if curPGP != snapPGP {
+			return errSendChanged
+		}
+		p = *pre
+	}
 	if afterDraftLoad != nil {
 		afterDraftLoad()
 	}
-	from := d.From // before an alias rewrites it: the address the user picked
-	if err := s.expandDraft(ctx, &d); err != nil {
-		return err
-	}
-	slSent, err := s.simpleLoginOutgoing(ctx, &d) // from an alias: From and recipients as SimpleLogin needs them
-	if err != nil {
-		return err
-	}
-	if err := s.appleRelayOutgoing(ctx, &d); err != nil { // to Apple's relay: as it accepts it (ADR 0058)
-		return err
-	}
-	rcpts, err := recipients(d) // the envelope has the restored addresses
-	if err != nil {
-		return err
-	}
-	cids := mail.CIDs(d.HTML)
-	imgs := map[string]mail.Attachment{}
-	if d.Format != FormatPlain {
-		if imgs, err = s.signatureImages(ctx, cids, false); err != nil {
+	if pre == nil {
+		p, err = s.prepareOutgoing(ctx, draftID, d, rs)
+		if err != nil {
 			return err
 		}
 	}
-	atts, err := s.db.Query(ctx, `SELECT filename, content_type, path, cid, size FROM draft_attachments
-		WHERE draft_id = ? AND (cid IS NULL OR cid IN (SELECT value FROM json_each(?))) ORDER BY id`, draftID, encodeList(cids))
-	if err != nil {
-		return err
-	}
-	total := int64(len(d.HTML))
-	if d.Format != FormatPlain {
-		for _, a := range imgs {
-			total += int64(a.Size)
-		}
-	}
-	for _, a := range atts.Values {
-		total += store.Int(a[4])
-	}
-	if total > attachLimit {
-		return ErrTooLarge
-	}
-	acc, err := s.account(ctx, d.AccountID)
-	if err != nil {
-		return err
-	}
-	if acc.ReceiveOnly {
-		return ErrReceiveOnly
-	}
-	if rs != nil && rs.from != "" && !strings.EqualFold(sendAddress(acc, from), rs.from) {
-		return ErrStaleDraft // confirmed as another sender (#1082)
-	}
-	// From is the account's or its identity's (GetDraft); the envelope sender
-	// stays the account's own address (sendItem).
-	o := mail.Outgoing{From: d.From, ReplyTo: d.ReplyTo,
-		To: d.To, Cc: d.Cc, Bcc: d.Bcc, Subject: d.Subject, HTML: d.HTML, Plain: d.Format == FormatPlain}
 	var stmts []sqlite.Statement
 	if rs != nil {
 		stmts = rs.stmts
 	}
-	stmts = append(slices.Clone(stmts), slSent...) // the alias was used to send, with the item
-	if rs != nil && rs.ruleID != 0 {
-		o.Header = map[string]string{mail.RuleHeader: strconv.FormatInt(rs.ruleID, 10)}
-	}
-	if _, err := s.threadHeaders(ctx, d, &o); err != nil {
-		return err
-	}
-	if len(imgs) > 0 {
-		if imgs, err = s.signatureImages(ctx, cids, true); err != nil {
-			return err
-		}
-	}
-	for _, a := range atts.Values {
-		data, err := os.ReadFile(store.Str(a[2]))
-		if err != nil {
-			return err
-		}
-		part := mail.Attachment{ContentType: store.Str(a[1]), Data: data}
-		if cid := store.Str(a[3]); cid != "" {
-			part.ContentID, part.Inline = cid, true
-			imgs[cid] = part
-		} else {
-			part.Filename = store.Str(a[0])
-			o.Attachments = append(o.Attachments, part)
-		}
-	}
-	for _, cid := range cids {
-		if part, ok := imgs[cid]; ok {
-			o.Related = append(o.Related, part)
-			delete(imgs, cid) // each once, in body order
-		}
-	}
+	stmts = append(slices.Clone(stmts), p.slSent...) // the alias was used to send, with the item
 	now := s.clk().Now()
-	sendAfter, date, sendAt := now.Add(UndoSendWindow), now, any(nil)
+	sendAfter, sendAt := now.Add(UndoSendWindow), any(nil)
 	if rs != nil && !rs.at.IsZero() {
-		// Dated when it is due, as it would be if sent then; never before the undo window ends.
-		sendAt, sendAfter, date = rs.at.UnixMilli(), latest(rs.at, sendAfter), latest(rs.at, now)
-	}
-	raw, messageID, err := mail.Build(o, date)
-	if err != nil {
-		return err
-	}
-	if int64(len(raw)) > attachLimit { // encoding, headers and the text part count too
-		return ErrTooLarge
+		// Never before the undo window ends.
+		sendAt, sendAfter = rs.at.UnixMilli(), latest(rs.at, sendAfter)
 	}
 	// A path of its own: an item taken back removes its file after the draft is
 	// writable again, so it may be queued again first.
 	rawPath := filepath.Join(s.dataDir, "outbox", strconv.FormatInt(draftID, 10)+"-"+rand.Text()+".eml")
 	// Durable (file and directory entry) before the item is sent from it.
-	if err := store.WriteFileAtomic(rawPath, raw); err != nil {
+	if err := store.WriteFileAtomic(rawPath, p.raw); err != nil {
 		return err
 	}
-	if d.SourceMessageID != 0 && (d.Mode == "reply" || d.Mode == "reply_all") {
+	if p.draft.SourceMessageID != 0 && (p.draft.Mode == "reply" || p.draft.Mode == "reply_all") {
 		// last_insert_rowid() here is the outbox item, inserted just before.
 		stmts = append([]sqlite.Statement{{SQL: `INSERT INTO reply_records(thread_id, outbox_id, at)
 			SELECT thread_id, last_insert_rowid(), max(?, COALESCE(date, 0)) FROM messages WHERE id = ? AND thread_id IS NOT NULL`,
-			Args: []any{s.clk().Now().Unix(), d.SourceMessageID}}}, stmts...)
+			Args: []any{s.clk().Now().Unix(), p.draft.SourceMessageID}}}, stmts...)
 	}
 	if _, err := s.db.DurableTransaction(ctx, append([]sqlite.Statement{
 		{SQL: "UPDATE drafts SET scheduled_for = NULL WHERE id = ? AND scheduled_for IS NOT NULL", Args: []any{draftID}},
 		{SQL: `INSERT INTO outbox(account_id, message_id_hdr, raw_path, rcpts, state, subject, created_at,
 		draft_id, send_after, send_at) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`,
-			Args: []any{d.AccountID, messageID, rawPath, encodeList(rcpts), d.Subject, now.Unix(), draftID,
+			Args: []any{p.draft.AccountID, p.messageID, rawPath, encodeList(p.rcpts), p.draft.Subject, now.Unix(), draftID,
 				sendAfter.UnixMilli(), sendAt}}}, stmts...)); err != nil {
 		os.Remove(rawPath)
 		return err
 	}
-	s.bus.Publish(events.Event{Type: events.OutboxChanged, AccountID: d.AccountID})
-	s.wakeSender(d.AccountID) // arm the deadline even during a long fetch
-	s.wakeWorker(d.AccountID)
+	s.bus.Publish(events.Event{Type: events.OutboxChanged, AccountID: p.draft.AccountID})
+	s.wakeSender(p.draft.AccountID) // arm the deadline even during a long fetch
+	s.wakeWorker(p.draft.AccountID)
 	return nil
 }

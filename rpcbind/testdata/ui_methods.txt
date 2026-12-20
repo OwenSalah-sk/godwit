@@ -28,6 +28,7 @@ MCPHTTPToken
 ModelServiceAvatar
 NewProgramDraft
 NewProgramMailtoDraft
+OpenPGPMessage
 OpenThread
 PluginReadme
 PrepareModelStream
@@ -40,6 +41,7 @@ RotateMCPHTTPToken
 SendLater
 SenderAvatar
 SetComposeOpen
+SetGPGPath
 SetInboxOnly
 SetTimeZone
 SetUIForeground

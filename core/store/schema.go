@@ -1217,6 +1217,18 @@ var Migrations = [][]string{{
 		created_at INTEGER NOT NULL)`,
 	`CREATE INDEX server_drafts_draft ON server_drafts(draft_id)`,
 	`CREATE INDEX server_drafts_account ON server_drafts(account_id, message_id_hdr)`,
+}, {
+	// OpenPGP through the user's GnuPG (ADR 0046): the secret key an account
+	// signs with (its fingerprint; '' none) and its defaults for new drafts,
+	// and a draft's own choices, NULL while it follows its account's.
+	// openpgp_encrypt is off, auto or on.
+	`CREATE TABLE account_openpgp (
+		account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+		key_fpr TEXT NOT NULL DEFAULT '',
+		sign INTEGER NOT NULL DEFAULT 0,
+		encrypt INTEGER NOT NULL DEFAULT 0)`,
+	`ALTER TABLE drafts ADD COLUMN openpgp_sign INTEGER`,
+	`ALTER TABLE drafts ADD COLUMN openpgp_encrypt TEXT`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

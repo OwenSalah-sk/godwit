@@ -169,6 +169,34 @@ func (s *Service) resign(ctx context.Context, id, revision int64, sig string, fr
 	if d.Revision != revision {
 		return Draft{}, ErrStaleDraft
 	}
+	// A non-full program (godwit mcp, a plugin, Wit) must not move a draft to
+	// an account whose defaults or missing key lower its OpenPGP protection.
+	if from != nil && from.accountID != d.AccountID && fromProgram(ctx) == 1 && !s.fullRole(ctx) {
+		rows, err := s.db.Query(ctx, "SELECT openpgp_sign, openpgp_encrypt FROM drafts WHERE id = ?", id)
+		if err != nil {
+			return Draft{}, err
+		}
+		var signCol, encCol any
+		if len(rows.Values) > 0 {
+			signCol, encCol = rows.Values[0][0], rows.Values[0][1]
+		}
+		next, err := s.draftOpenPGP(ctx, from.accountID, signCol, encCol)
+		if err != nil {
+			return Draft{}, err
+		}
+		if (d.OpenPGP.Sign && !next.Sign) || encryptRank[next.Encrypt] < encryptRank[d.OpenPGP.Encrypt] {
+			return Draft{}, ErrOpenPGPDowngrade
+		}
+		if d.OpenPGP.Sign || d.OpenPGP.Encrypt != OpenPGPEncryptOff {
+			a, err := s.accountOpenPGP(ctx, from.accountID)
+			if err != nil {
+				return Draft{}, err
+			}
+			if a.Key == "" {
+				return Draft{}, ErrOpenPGPDowngrade
+			}
+		}
+	}
 	if from != nil && from.alias != "" && from.accountID == d.AccountID && d.IdentityID == 0 {
 		return s.bindDraftAlias(ctx, id, revision, from.alias)
 	}
