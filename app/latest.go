@@ -1,6 +1,10 @@
 package app
 
-import "context"
+import (
+	"context"
+
+	"github.com/godwit-email/godwit/internal/live"
+)
 
 // latest is a read whose newest run alone lands: Run drops the result of
 // the run before it and cancels its context, Stop does the same without
@@ -43,6 +47,7 @@ func (l *latest) run(a *App, fn func(ctx context.Context) error, done func(err e
 	a.do(func(context.Context) error { return fn(ctx) }, func(err error) {
 		cancel()
 		if seq != l.seq {
+			live.Unchanged()
 			return
 		}
 		l.loading, l.cancel, l.keep = false, nil, false
@@ -56,9 +61,11 @@ func (l *latest) run(a *App, fn func(ctx context.Context) error, done func(err e
 func (l *latest) Also(a *App, fn func(ctx context.Context) error, done func(err error)) {
 	seq := l.seq
 	a.do(fn, func(err error) {
-		if seq == l.seq {
-			done(err)
+		if seq != l.seq {
+			live.Unchanged()
+			return
 		}
+		done(err)
 	})
 }
 

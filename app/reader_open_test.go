@@ -344,9 +344,28 @@ func TestReaderPrefetchBumpsForNothing(t *testing.T) {
 	p.open(rows, 1)
 	h.until("the open painted", func() bool { b := r.bodies[r.newestID()]; return b != nil && b.shown })
 	h.settleOpen()
+	h.until("the open's writes and loads idle", func() bool {
+		if len(h.app.writes.keys) > 0 || len(h.app.writes.chains) > 0 {
+			return false
+		}
+		if h.app.loads.loading || h.app.loadAgain || p.list.loading || p.listAgain || p.viewsPending() || r.read.loading {
+			return false
+		}
+		if (!r.skills.done && r.skills.at != r.visit) || r.skills.loading || (!r.actions.done && r.actions.at != r.visit) || r.actions.loading {
+			return false
+		}
+		id := r.newestID()
+		st, b := r.ai[id], r.bodies[id]
+		if st == nil || b == nil {
+			return false
+		}
+		return (st.cards.done || st.cards.at == r.visit) && !st.cards.loading &&
+			(st.tags.done || st.tags.at == r.visit) && !st.tags.loading &&
+			!b.read.loading && !b.avatarRun.loading
+	})
 	h.inWindow = true // as the app's window runs what the App posts
 	ahead, behind := rowRoute(rows[2]), rowRoute(rows[0])
-	h.app.onUI(func() { clear(r.pre.opens); r.prefetchSoon() })
+	h.app.onUI(func() { r.dropPrefetched(); r.prefetchSoon() })
 	h.drain()
 	h.tt.Frame()
 	bumps := live.Rev()

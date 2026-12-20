@@ -156,6 +156,7 @@ func (r *reader) prefetchNext() {
 		return err
 	}, func(err error) {
 		if ps.opens[k] != pf {
+			live.Unchanged()
 			return
 		}
 		if err != nil || slices.ContainsFunc(ot.Thread.Messages, func(m core.MessageSummary) bool { return slices.Contains(pf.changed, m.ID) }) {
