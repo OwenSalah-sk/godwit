@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.48.0](https://github.com/godwit-email/godwit/compare/v1.47.0...v1.48.0) (2026-12-20)
+
+
+### Features
+
+* **accounts:** attach an account to another ([#969](https://github.com/godwit-email/godwit/issues/969)) ([@franklintra](https://github.com/franklintra)) ([90287c9](https://github.com/godwit-email/godwit/commit/90287c9c8232f63fd8897e934381bc2455035c63))
+* **api:** open drafts and messages from programs and links ([#959](https://github.com/godwit-email/godwit/issues/959)) ([@franklintra](https://github.com/franklintra)) ([996ac07](https://github.com/godwit-email/godwit/commit/996ac0742eb4d4a714098a92d23fc1910a3b4210))
+* **app:** show total, unread, and selected message counts in mail header ([#1181](https://github.com/godwit-email/godwit/issues/1181)) ([@seanodonnell](https://github.com/seanodonnell)) ([54450e2](https://github.com/godwit-email/godwit/commit/54450e26458d6bb92e2fc618fffb8813c04705ea))
+* **auth:** add Microsoft 365 work and school sign-in over Graph ([#1142](https://github.com/godwit-email/godwit/issues/1142)) ([@micw](https://github.com/micw)) ([e983848](https://github.com/godwit-email/godwit/commit/e983848d8dd2227b0245702d0442b47da1df2069))
+* **compose:** plain-text drafts sent as format=flowed ([#964](https://github.com/godwit-email/godwit/issues/964)) ([@franklintra](https://github.com/franklintra)) ([7212d67](https://github.com/godwit-email/godwit/commit/7212d675a959265c9e5d8404c347fd9e69a04c24))
+* **compose:** preserve editable tables from HTML and tab-separated clipboard data ([#1166](https://github.com/godwit-email/godwit/issues/1166)) ([@micw](https://github.com/micw)) ([301b355](https://github.com/godwit-email/godwit/commit/301b3554511ead1299b8f077401ccbb4ed149da9))
+* **drafts:** keep drafts on the server, per account ([#975](https://github.com/godwit-email/godwit/issues/975)) ([@franklintra](https://github.com/franklintra)) ([da2695b](https://github.com/godwit-email/godwit/commit/da2695ba8dbdc10af26ef92a65bee5523c228872))
+* **openpgp:** sign, encrypt, verify and decrypt through the user's GnuPG ([#971](https://github.com/godwit-email/godwit/issues/971)) ([@franklintra](https://github.com/franklintra)) ([5f16cc2](https://github.com/godwit-email/godwit/commit/5f16cc2a3049b97a62a7eeae1c2ed162fdc5bedb))
+* **settings:** add network privacy switches for background connections ([#960](https://github.com/godwit-email/godwit/issues/960)) ([@franklintra](https://github.com/franklintra)) ([7c333ea](https://github.com/godwit-email/godwit/commit/7c333ea555a998e64fdbcea0071a55fb1caae2a9))
+* **sync:** show per-account folder and download progress ([#1152](https://github.com/godwit-email/godwit/issues/1152)) ([@micw](https://github.com/micw)) ([da7f781](https://github.com/godwit-email/godwit/commit/da7f78158dd8db5e0a686761586524dd6860a6af))
+* **theme:** choose the dark palette: Midnight, Dim, Graphite or Slate ([#1075](https://github.com/godwit-email/godwit/issues/1075)) ([@ragokan](https://github.com/ragokan)) ([3ad163e](https://github.com/godwit-email/godwit/commit/3ad163eba660538aab4cc61e14c2ae99b8ea927a))
+* **wit:** allow attaching existing email attachments to draft proposals ([#1162](https://github.com/godwit-email/godwit/issues/1162)) ([@seanodonnell](https://github.com/seanodonnell)) ([686bd41](https://github.com/godwit-email/godwit/commit/686bd412bfccf3ef70b848c9a7f460daa33303d7))
+
+
+### Bug Fixes
+
+* **app:** keep settings sidebar scroll at bottom and stabilize flaky tests ([#1188](https://github.com/godwit-email/godwit/issues/1188)) ([@baranwang](https://github.com/baranwang)) ([1b37ab3](https://github.com/godwit-email/godwit/commit/1b37ab3e693981a88219305a0512ce14945d5f74))
+* **app:** keep the empty drafts and contacts messages whole after a refresh ([#1163](https://github.com/godwit-email/godwit/issues/1163)) ([@yxzlwz](https://github.com/yxzlwz)) ([263ee8f](https://github.com/godwit-email/godwit/commit/263ee8f2ff2408c5629b81b51deb3a9caab030b7)), refs [#1160](https://github.com/godwit-email/godwit/issues/1160)
+* **app:** preserve navigation clicks across background refreshes ([#1151](https://github.com/godwit-email/godwit/issues/1151)) ([@micw](https://github.com/micw)) ([5e600bf](https://github.com/godwit-email/godwit/commit/5e600bf219a0e91661292991be57c351a3e872a9))
+* **app:** skip UI bump on dropped reader prefetch and stabilize test ([#1184](https://github.com/godwit-email/godwit/issues/1184)) ([@baranwang](https://github.com/baranwang)) ([c065a59](https://github.com/godwit-email/godwit/commit/c065a59427324b13cd474eadba22d211c798af37))
+* **conn:** classify EOF and connection reset as connect failures ([#1170](https://github.com/godwit-email/godwit/issues/1170)) ([@baranwang](https://github.com/baranwang)) ([483fc87](https://github.com/godwit-email/godwit/commit/483fc876965adbd6b7977f45249ff5ae2082072e))
+* **core,imap:** hide unexpunged \Deleted messages in views and counts ([#1182](https://github.com/godwit-email/godwit/issues/1182)) ([@seanodonnell](https://github.com/seanodonnell)) ([066dfea](https://github.com/godwit-email/godwit/commit/066dfeab7096e7d4a7501d5d89571387d0b9ae38))
+* **core:** keep cached reply images after fetch timeout and stabilize flaky tests ([#1180](https://github.com/godwit-email/godwit/issues/1180)) ([@baranwang](https://github.com/baranwang)) ([e7051d7](https://github.com/godwit-email/godwit/commit/e7051d7a9fec6924e11d291f3ed0f1f57580a1d3))
+* **graph:** fetch attachments without waiting for a full sync ([#1154](https://github.com/godwit-email/godwit/issues/1154)) ([@micw](https://github.com/micw)) ([cc80c8f](https://github.com/godwit-email/godwit/commit/cc80c8f84e8d9706bf6d777005f116f0998e874a))
+* **imap:** ask for SPECIAL-USE attributes with LIST-STATUS ([#1129](https://github.com/godwit-email/godwit/issues/1129)) ([@ragokan](https://github.com/ragokan)) ([17fc15d](https://github.com/godwit-email/godwit/commit/17fc15d3a0b632de718d525242677e4a1b82cdd8))
+* **linux:** enable primary tray activation and improve icon contrast ([#1150](https://github.com/godwit-email/godwit/issues/1150)) ([@micw](https://github.com/micw)) ([094fc27](https://github.com/godwit-email/godwit/commit/094fc27d55622e006748658459f3d5c2968d032a))
+* **mail:** improve unread message visibility with bold text and a blue indicator ([#1168](https://github.com/godwit-email/godwit/issues/1168)) ([@micw](https://github.com/micw)) ([8a1afae](https://github.com/godwit-email/godwit/commit/8a1afaed59d35451097c7c9754c3881adf2b5732))
+* **mail:** restore unread corner dot instead of left vertical stripe ([#1186](https://github.com/godwit-email/godwit/issues/1186)) ([@baranwang](https://github.com/baranwang)) ([e8fe027](https://github.com/godwit-email/godwit/commit/e8fe0271ecfd36408094f518ee17bb6416144cb9))
+* **mailsync:** sync zoho folders whose modseq search matches nothing ([#1179](https://github.com/godwit-email/godwit/issues/1179)) ([@baranwang](https://github.com/baranwang)) ([3fe7270](https://github.com/godwit-email/godwit/commit/3fe7270eaa36813c032954509e708d1ce60d9cf8))
+* **outbox:** submit due SMTP and Graph mail during incoming sync ([#1146](https://github.com/godwit-email/godwit/issues/1146)) ([@micw](https://github.com/micw)) ([5d3bd8d](https://github.com/godwit-email/godwit/commit/5d3bd8da8b461f875a7c1d521a691bdd64c76d55))
+* **reader:** keep sender rows and recipient details stable while scrolling ([#1139](https://github.com/godwit-email/godwit/issues/1139)) ([@micw](https://github.com/micw)) ([6c6ddd7](https://github.com/godwit-email/godwit/commit/6c6ddd73808c4d5749cb60d5affe9efd11deb31a))
+* **reader:** scroll wide mail sideways and ignore CSS rules with no selector ([#1127](https://github.com/godwit-email/godwit/issues/1127)) ([@yxzlwz](https://github.com/yxzlwz)) ([78c0ea5](https://github.com/godwit-email/godwit/commit/78c0ea540b1f452b298809df57efce3291ab7dd1)), refs [#936](https://github.com/godwit-email/godwit/issues/936)
+* **reply:** bound the wait for quoted images and coalesce repeated clicks ([#1141](https://github.com/godwit-email/godwit/issues/1141)) ([@micw](https://github.com/micw)) ([0cc1bad](https://github.com/godwit-email/godwit/commit/0cc1badee7430a3d81772e68452d069955e99c82))
+* **search:** preserve open filter controls during background updates ([#1144](https://github.com/godwit-email/godwit/issues/1144)) ([@micw](https://github.com/micw)) ([4ec1735](https://github.com/godwit-email/godwit/commit/4ec17353dfaa3abfaf47ba516b94326dfbc349aa))
+* **settings:** keep label controls mounted during unrelated mail refreshes ([#1176](https://github.com/godwit-email/godwit/issues/1176)) ([@micw](https://github.com/micw)) ([d208270](https://github.com/godwit-email/godwit/commit/d208270a80335cec6f7d5d15164aa0996c5699be))
+* **settings:** replace stale model suggestions when switching endpoints or refreshing ([#1137](https://github.com/godwit-email/godwit/issues/1137)) ([@micw](https://github.com/micw)) ([da62c84](https://github.com/godwit-email/godwit/commit/da62c84f8f1be4e3e5cd2bb7dc76d46d652d089d))
+* **sync:** list mail by when it arrived, not its Date header ([#1164](https://github.com/godwit-email/godwit/issues/1164)) ([@yxzlwz](https://github.com/yxzlwz)) ([aea1b34](https://github.com/godwit-email/godwit/commit/aea1b343d8bdb4413591417273d3bf5bf04be39b))
+* **sync:** show committed history before a long sync finishes ([#1147](https://github.com/godwit-email/godwit/issues/1147)) ([@micw](https://github.com/micw)) ([6a747d8](https://github.com/godwit-email/godwit/commit/6a747d81306ea1818e8c361657e0cfe897f8efe9))
+
+
+### Performance Improvements
+
+* **app:** defer the UI bump for queued message changes until refresh ([#1173](https://github.com/godwit-email/godwit/issues/1173)) ([@micw](https://github.com/micw)) ([1112e41](https://github.com/godwit-email/godwit/commit/1112e41b12e5ebfd606f906d87903fec2299192a))
+* **app:** remake less of the window per change ([#1078](https://github.com/godwit-email/godwit/issues/1078)) ([@ragokan](https://github.com/ragokan)) ([e656097](https://github.com/godwit-email/godwit/commit/e6560974e48a81227d94186b8bda7609ed912908))
+* **app:** skip no-op Bump on list scroll and unchanged list setItems ([#1126](https://github.com/godwit-email/godwit/issues/1126)) ([@seanodonnell](https://github.com/seanodonnell)) ([149cb07](https://github.com/godwit-email/godwit/commit/149cb07fe6afe7b7e010511337f2d42eb686a47a))
+* **core:** identify the message changed by each security verdict ([#1175](https://github.com/godwit-email/godwit/issues/1175)) ([@micw](https://github.com/micw)) ([667eddf](https://github.com/godwit-email/godwit/commit/667eddf763858e59df965a481139268121cf247d))
+* **core:** look up server locations by message ID for single downloads ([#1174](https://github.com/godwit-email/godwit/issues/1174)) ([@micw](https://github.com/micw)) ([da1124a](https://github.com/godwit-email/godwit/commit/da1124a65cf7aec54d76f857569a030e048096ce))
+
 ## [1.47.0](https://github.com/godwit-email/godwit/compare/v1.46.0...v1.47.0) (2026-12-17)
 
 
