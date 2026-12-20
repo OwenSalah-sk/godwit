@@ -185,6 +185,55 @@ func TestSidebarKeepsScroll(t *testing.T) {
 		h.openSettings("general")
 		h.wantScrollKept(ui.Point{X: 100, Y: 150}, 100, "关于", change{"a Bump", live.Bump})
 	})
+	t.Run("settings_bottom_multi_account", func(t *testing.T) {
+		for _, os := range []string{"darwin", "linux"} {
+			t.Run(os, func(t *testing.T) {
+				old := goos
+				goos = os
+				t.Cleanup(func() { goos = old })
+				h, accs := mailHarness(t, nil, "alice@example.com", "bob@example.com", "carol@example.com", "dan@example.com")
+				h.resize(1280, 420)
+				h.openSettings("general")
+				h.drain()
+				h.tt.Frame()
+				h.tt.Scroll(ui.Point{X: 100, Y: 200}, 0, 10000)
+				h.tt.Frame()
+				accounts0, ok := h.tt.Find("账户")
+				if !ok {
+					t.Fatal("missing 账户")
+				}
+				labs0, ok := h.tt.Find("实验室")
+				if !ok {
+					t.Fatal("missing 实验室")
+				}
+				check := func(what string) {
+					t.Helper()
+					accounts, ok := h.tt.Find("账户")
+					if !ok {
+						t.Fatalf("%s: missing 账户", what)
+					}
+					labs, ok := h.tt.Find("实验室")
+					if !ok {
+						t.Fatalf("%s: missing 实验室", what)
+					}
+					if accounts.Y != accounts0.Y || labs.Y != labs0.Y {
+						t.Fatalf("%s: scroll moved (accounts.Y %.1f -> %.1f, labs.Y %.1f -> %.1f)", what, accounts0.Y, accounts.Y, labs0.Y, labs.Y)
+					}
+				}
+				live.Bump()
+				h.tt.Frame()
+				check("after Bump")
+				h.app.onEvent(events.Event{Type: events.SyncFinished, AccountID: accs[0].ID})
+				h.drain()
+				h.tt.Frame()
+				check("after SyncFinished")
+				h.click("关于")
+				h.drain()
+				h.tt.Frame()
+				check("after click 关于")
+			})
+		}
+	})
 }
 
 // The pages of Mail made anew as mail and drafts change keep their scroll: the

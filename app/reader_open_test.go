@@ -343,12 +343,30 @@ func TestReaderPrefetchBumpsForNothing(t *testing.T) {
 	rows := p.shown()
 	p.open(rows, 1)
 	h.until("the open painted", func() bool { b := r.bodies[r.newestID()]; return b != nil && b.shown })
-	h.settleOpen()
+	h.until("the open's writes idle", func() bool {
+		return len(h.app.writes.keys) == 0 && len(h.app.writes.chains) == 0
+	})
+	h.settle()
 	h.until("the open's writes and loads idle", func() bool {
+		if h.app.refreshStop != nil || h.app.countsTimer != nil {
+			h.advance(refreshEvery)
+		}
 		if len(h.app.writes.keys) > 0 || len(h.app.writes.chains) > 0 {
 			return false
 		}
 		if h.app.loads.loading || h.app.loadAgain || p.list.loading || p.listAgain || p.viewsPending() || r.read.loading {
+			return false
+		}
+		if h.app.tasks.loading || h.app.pendingDo.Load() > 0 {
+			return false
+		}
+		if h.app.refreshStop != nil || len(h.app.dirty) > 0 || h.app.countsOwed || h.app.countsTimer != nil {
+			return false
+		}
+		h.mu.Lock()
+		queued := len(h.queue)
+		h.mu.Unlock()
+		if queued > 0 || len(p.avatarWant) > 0 {
 			return false
 		}
 		if (!r.skills.done && r.skills.at != r.visit) || r.skills.loading || (!r.actions.done && r.actions.at != r.visit) || r.actions.loading {
@@ -365,8 +383,10 @@ func TestReaderPrefetchBumpsForNothing(t *testing.T) {
 	})
 	h.inWindow = true // as the app's window runs what the App posts
 	ahead, behind := rowRoute(rows[2]), rowRoute(rows[0])
-	h.app.onUI(func() { r.dropPrefetched(); r.prefetchSoon() })
+	h.app.onUI(func() { r.dropPrefetched(); r.prefetchSoon(); live.Unchanged() })
 	h.drain()
+	h.tt.Frame()
+	h.tt.Advance(time.Second / 60)
 	h.tt.Frame()
 	bumps := live.Rev()
 	h.advance(prefetchAfterPaint)

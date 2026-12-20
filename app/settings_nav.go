@@ -163,7 +163,9 @@ func (p *settingsPage) Sidebar() {
 			return nav{p.query, settingsParent(sec)}
 		}, func(n nav) {
 			cur := n.cur
-			sidebarRows(func(press func(bool)) {
+			sidebarRowsOn(func() uint64 {
+				return p.accountsKey(n.query, cur)
+			}, func(press func(bool)) {
 				// An account rename can change which rows match the same query.
 				if hit := p.matching(n.query); hit.accounts {
 					p.accountsGroup(hit, cur, press)
@@ -218,12 +220,8 @@ func (p *settingsPage) accountsGroup(hit searchHit, cur string, press func(bool)
 		}
 		if n := len(entries); hit.email == "" && n > 1 { // dragged to reorder; not while a search hides some
 			reorderList(a.accountEntries, accountEntry.key, accountEntry.name, p.moveEntry, func(e accountEntry, i, _ int) {
-				var top float32
-				if i > 0 {
-					top = gap
-				}
-				ui.Column().Style(s.Width(s.Fill), s.Padding(top, 0, 0, 0)).Children(func() { entry(e) })
-			}).Style(s.Width(s.Fill))
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 0, gap, 0)).Children(func() { entry(e) })
+			}).RowHeight(th.Space(11) + gap).Style(s.Width(s.Fill))
 			return
 		}
 		for _, e := range entries {
@@ -232,4 +230,54 @@ func (p *settingsPage) accountsGroup(hit searchHit, cur string, press func(bool)
 			}
 		}
 	})
+}
+
+// accountsKey sums up what accountsGroup reads as it is made so unrelated Bumps
+// leave the accounts list (and its scroll height) mounted.
+func (p *settingsPage) accountsKey(query, cur string) uint64 {
+	a := p.a
+	var h sideSum
+	h.reset()
+	h.str(i18n.Language())
+	hit := p.matching(query)
+	h.bool(hit.accounts)
+	h.str(hit.email)
+	entries := a.accountEntries()
+	h.int(int64(len(entries)))
+	for _, e := range entries {
+		k := e.key()
+		h.int(k.Account)
+		h.int(k.AddressBook)
+		if acc := e.acc; acc != nil {
+			h.bool(accountRoute(k.Account) == cur)
+			h.str(accountName(*acc))
+			h.bool(isArchive(*acc))
+			h.str(acc.Icon)
+			h.str(acc.Provider)
+			h.str(acc.Kind)
+			level := a.syncHealth(*acc).level
+			h.bool(level == syncAction)
+			h.bool(level == syncRetrying)
+			icon, ok := a.customIcons[acc.ID]
+			h.bool(ok && icon.key == acc.Icon && icon.img != nil)
+			if ab, ok := a.linkedBook(acc.ID); ok {
+				h.bool(true)
+				h.int(ab.ID)
+				abAction, abRetrying := abTrouble(ab)
+				h.bool(abAction)
+				h.bool(abRetrying)
+			} else {
+				h.bool(false)
+			}
+		} else {
+			h.bool(addressBookRoute(k.AddressBook) == cur)
+			h.str(e.ab.Name)
+			h.str(abKind(*e.ab))
+			h.str(e.ab.Preset)
+			abAction, abRetrying := abTrouble(*e.ab)
+			h.bool(abAction)
+			h.bool(abRetrying)
+		}
+	}
+	return h.sum()
 }

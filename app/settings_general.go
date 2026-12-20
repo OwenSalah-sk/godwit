@@ -47,7 +47,7 @@ func (a *App) changeSettings(st core.Settings) {
 		a.avatarPolicyVer++
 	}
 	pVer := a.avatarPolicyVer
-	a.settingsEffects(old, st)
+	a.settingsEffects(old, st, false)
 	save := a.saveSettings
 	var saved core.Settings
 	a.writes.Submit("settings", a.settingsGen, func(ctx context.Context) (err error) {
@@ -76,7 +76,7 @@ func (a *App) changeSettings(st core.Settings) {
 				a.avatarPolicyVer++
 				a.avatarPolicySavedVer = a.avatarPolicyVer
 			}
-			a.settingsEffects(cur, a.settings)
+			a.settingsEffects(cur, a.settings, false)
 			if needSettle {
 				a.mail.reader.avatarsChanged(settingsSettled)
 			}
@@ -91,7 +91,8 @@ func (a *App) changeSettings(st core.Settings) {
 }
 
 // settingsEffects tells the platform and the catalog what changed from old to st.
-func (a *App) settingsEffects(old, st core.Settings) {
+// On initial load, automatic update checks wait for watchLatest (latestFirst).
+func (a *App) settingsEffects(old, st core.Settings, initial bool) {
 	if st.RemoteImages != old.RemoteImages {
 		a.mail.reader.avatarsChanged(trustChanged)
 		a.contacts().avatars = nil
@@ -102,7 +103,7 @@ func (a *App) settingsEffects(old, st core.Settings) {
 	if st.Theme != old.Theme {
 		a.plat.SetThemeSource(st.Theme)
 	}
-	if st.UpdateChecks && !old.UpdateChecks {
+	if !initial && st.UpdateChecks && !old.UpdateChecks {
 		a.readLatest() // what was skipped while they were off
 	}
 	if on := opensAtLogin(st); on != opensAtLogin(old) {

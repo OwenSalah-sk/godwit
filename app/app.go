@@ -11,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -250,6 +251,7 @@ type App struct {
 	scopeSavedVer uint64                 // the scopeVer whose save finished
 	taskModels    map[string]bool        // the reader's tasks ("summarize", "translate", "" quick replies) core has a model for, and "labels"
 	tasks         latest                 // refreshTasks' reads; only the newest answer counts
+	pendingDo     atomic.Int32           // in-flight App.do calls whose done callback has not finished
 
 	settingsOK           core.Settings                                                      // the last settings the Service confirmed; a failed save reverts to them
 	settingsGen          uint64                                                             // bumped per settings save; only the newest one's result counts
@@ -473,7 +475,7 @@ func (a *App) readLatest() {
 		auto = a.plat.UpdatesInstallThemselves()
 		return err
 	}, func(err error) {
-		if err == nil {
+		if err == nil && a.settings.UpdateChecks {
 			a.latest, a.latestInstalls = v, auto
 		} // a dev build, offline: Check for Updates says why
 	})
@@ -643,7 +645,7 @@ func (a *App) load() {
 			old := a.settings
 			a.settings, a.settingsOK = st, st
 			if !sameSettings(old, st) {
-				a.settingsEffects(old, st)
+				a.settingsEffects(old, st, first)
 			}
 		}
 		if avatars == trustChanged {
@@ -851,10 +853,16 @@ func (a *App) onUI(f func()) {
 // cancelled fn's context first.
 func (a *App) do(fn func(ctx context.Context) error, done func(err error)) {
 	ctx := a.ctx
+	if done != nil {
+		a.pendingDo.Add(1)
+	}
 	go func() {
 		err := fn(ctx)
 		if done != nil {
-			a.onUI(func() { done(err) })
+			a.onUI(func() {
+				defer a.pendingDo.Add(-1)
+				done(err)
+			})
 		}
 	}()
 }
@@ -910,6 +918,8 @@ func (a *App) after(d time.Duration, f func()) (stop func()) {
 		a.onUI(func() {
 			if !stopped {
 				f()
+			} else {
+				live.Unchanged()
 			}
 		})
 	})

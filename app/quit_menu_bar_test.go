@@ -167,16 +167,16 @@ func TestHidingTheTrayIconBringsBackTheHiddenWindow(t *testing.T) {
 	on, off := core.Settings{ShowTrayIcon: true}, core.Settings{}
 
 	n := shown()
-	h.app.settingsEffects(on, off)
+	h.app.settingsEffects(on, off, false)
 	if shown() != n {
 		t.Error("the window showed although it was in sight")
 	}
 	h.app.SetOffScreen(true)
-	h.app.settingsEffects(on, on)
+	h.app.settingsEffects(on, on, false)
 	if shown() != n {
 		t.Error("the window showed with the icon still there")
 	}
-	h.app.settingsEffects(on, off)
+	h.app.settingsEffects(on, off, false)
 	if shown() != n+1 {
 		t.Errorf("hiding the icon: %d shows, want %d", shown(), n+1)
 	}
