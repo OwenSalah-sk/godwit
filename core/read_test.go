@@ -452,6 +452,34 @@ func TestGetMessageInlineImagesUpperCasedContentID(t *testing.T) {
 	assert.Contains(t, m.HTML, "data:image/")
 }
 
+// Alibaba Mail's web client sends pasted screenshots as application/octet-stream
+// with an image filename (#1194); they show like any image/* part. An
+// octet-stream part without an image filename stays out.
+func TestGetMessageInlineImagesOctetStream(t *testing.T) {
+	e := newSyncEnv(t)
+	raw := inlineImagesMail([]string{"__aliyun1", "blob"}, nil)
+	raw = strings.Replace(raw, "Content-Type: image/png\r\nContent-ID: <__aliyun1>", "Content-Type: application/octet-stream; name=\"pasted-image.png\"\r\nContent-ID: <__aliyun1>", 1)
+	raw = strings.Replace(raw, "Content-Type: image/png\r\nContent-ID: <blob>\r\nContent-Disposition: inline; filename=\"blob.png\"", "Content-Type: application/octet-stream\r\nContent-ID: <blob>\r\nContent-Disposition: inline; filename=\"blob.bin\"", 1)
+	e.put(t, "INBOX", raw)
+	e.sync(t)
+	id := e.rows(t, "SELECT id FROM messages")[0][0].(int64)
+
+	m, err := e.s.GetMessageLazyImages(bg, id, false)
+	require.NoError(t, err)
+	assert.Contains(t, m.HTML, `src="cid:__aliyun1"`)
+	assert.NotContains(t, m.HTML, `src="cid:blob"`)
+	var got []string
+	require.NoError(t, e.s.InlineImages(bg, id, func(cid string, a gomail.Attachment) {
+		got = append(got, cid)
+		assert.Equal(t, "image/png", a.ContentType)
+	}))
+	assert.Equal(t, []string{"__aliyun1"}, got)
+
+	m, err = e.s.GetMessage(bg, id, false)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(m.HTML, "data:image/png"))
+}
+
 // An exact Content-ID keeps its image: another attachment differing only in case
 // does not take it over.
 func TestInlineCIDExactWins(t *testing.T) {

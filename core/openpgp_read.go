@@ -259,7 +259,7 @@ func (s *Service) decryptInto(ctx context.Context, g *gpg.GPG, v *OpenPGPView, d
 	v.Subject, v.Text = parsed.Subject, parsed.Text
 	inline := map[string]mail.Attachment{}
 	for _, a := range parsed.Attachments {
-		if a.ContentID != "" && strings.HasPrefix(a.ContentType, "image/") {
+		if a.ContentID != "" && strings.HasPrefix(inlineImageType(a.ContentType, a.Filename), "image/") {
 			inline[a.ContentID] = a
 			if a.Inline {
 				continue

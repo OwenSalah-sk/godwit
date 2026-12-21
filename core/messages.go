@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -682,7 +683,7 @@ func (s *Service) inlineImageRefs(ctx context.Context, id int64) ([]inlineImageR
 		return nil, fmt.Errorf("message %d not found", id)
 	}
 	raw := store.BodyString(rows.Values[0][0])
-	ar, err := s.db.Query(ctx, "SELECT id, content_type, content_id FROM attachments WHERE message_id = ? ORDER BY id", id)
+	ar, err := s.db.Query(ctx, "SELECT id, content_type, content_id, filename FROM attachments WHERE message_id = ? ORDER BY id", id)
 	if err != nil {
 		return nil, err
 	}
@@ -693,7 +694,7 @@ func (s *Service) inlineImageRefs(ctx context.Context, id int64) ([]inlineImageR
 	refs := sync.OnceValue(func() []string { return gomail.CIDs(raw) })
 	var out []inlineImageRef
 	for _, a := range ar.Values {
-		contentType := store.Str(a[1])
+		contentType := inlineImageType(store.Str(a[1]), store.Str(a[3]))
 		if cid := inlineCID(raw, store.Str(a[2]), contentType, refs, ids); cid != "" {
 			out = append(out, inlineImageRef{attID: store.Int(a[0]), cid: cid, contentType: contentType})
 		}
@@ -761,6 +762,28 @@ func (s *Service) InlineImagesStream(ctx context.Context, id int64) (<-chan Inli
 	return ch, nil
 }
 
+// inlineImageType is the image type an attachment of contentType and filename
+// shows as inline: contentType itself, or for application/octet-stream with a
+// raster image filename the type the name gives. Alibaba Mail's web client sends
+// pasted screenshots that way (#1194). The bytes are checked when the image
+// shows (imagefetch.Config), so a misnamed file still shows nothing.
+func inlineImageType(contentType, filename string) string {
+	if !strings.EqualFold(contentType, "application/octet-stream") {
+		return contentType
+	}
+	switch strings.ToLower(path.Ext(filename)) {
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	}
+	return contentType
+}
+
 // inlineCID returns cid as the body raw spells it when raw shows that attachment
 // as an inline image, else "". Case is ignored: DavMail upper-cases the
 // Content-ID in BODYSTRUCTURE, so only the body keeps its real spelling. The
@@ -813,7 +836,7 @@ func (s *Service) readMessage(ctx context.Context, id int64, loadRemoteImages, l
 			Size: int(store.Int(a[3])), Inline: store.Int(a[4]) != 0}
 		msg.Attachments = append(msg.Attachments, info)
 		// nil ids: this only notes which cids show, so a case match landing on another's is harmless
-		if cid := inlineCID(raw, store.Str(a[5]), info.ContentType, refs, nil); lazy && cid != "" {
+		if cid := inlineCID(raw, store.Str(a[5]), inlineImageType(info.ContentType, info.Filename), refs, nil); lazy && cid != "" {
 			inline[cid] = gomail.Attachment{}
 		}
 	}
