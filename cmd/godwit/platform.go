@@ -294,16 +294,25 @@ func (p *platform) SetAppUnread(n int) {
 }
 
 // showInDock shows or removes Godwit's Dock tile (macOS's activation policy,
-// hidesDock). The badge is set again on its return: AppKit may drop it with
-// the tile; mygo v0.10.0 sets no Dock icon back, but Godwit sets none of its own.
+// hidesDock). The badge is set again on its return (restoreBadge), as the new
+// tile comes without it; mygo v0.10.0 sets no Dock icon back, but Godwit sets none of its own.
 func (p *platform) showInDock(show bool) {
 	if !show {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 		return
 	}
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyRegular)
-	mygo.App.SetBadgeCount(p.appUnread)
+	restoreBadge(mygo.App.SetBadgeCount, p.appUnread)
 }
+
+// restoreBadge puts the badge on a Dock tile that has just come back. AppKit
+// keeps the label over the tile's absence and does not tell the Dock of the
+// same one set again, so it is cleared first (#1206).
+func restoreBadge(set func(int), n int) {
+	set(0)
+	set(n)
+}
+
 func (p *platform) ShowWindow() {
 	if p.win.IsMinimized() {
 		p.win.Restore()
