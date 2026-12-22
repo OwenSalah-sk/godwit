@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.49.0](https://github.com/godwit-email/godwit/compare/v1.48.0...v1.49.0) (2026-12-22)
+
+
+### Features
+
+* show what takes a mailbox's space, and let AI delete mail through a hold (ADR 0071) ([#1200](https://github.com/godwit-email/godwit/issues/1200)) ([@baranwang](https://github.com/baranwang)) ([c195a47](https://github.com/godwit-email/godwit/commit/c195a47118b590f76489183a544968a44cf733d6))
+
+
+### Bug Fixes
+
+* **core:** show inline images sent as application/octet-stream ([#1195](https://github.com/godwit-email/godwit/issues/1195)) ([@baranwang](https://github.com/baranwang)) ([4b4184f](https://github.com/godwit-email/godwit/commit/4b4184fb9dd8c3a805a446956952334cb37b3d63)), refs [#1194](https://github.com/godwit-email/godwit/issues/1194)
+* **storage:** keep the page following an analysis until it is done ([#1201](https://github.com/godwit-email/godwit/issues/1201)) ([@baranwang](https://github.com/baranwang)) ([a7a0c3d](https://github.com/godwit-email/godwit/commit/a7a0c3d1d06d0d04fb6f00b6066dbf912a08cc18))
+
 ## [1.48.0](https://github.com/godwit-email/godwit/compare/v1.47.0...v1.48.0) (2026-12-20)
 
 
