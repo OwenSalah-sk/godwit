@@ -101,6 +101,12 @@ type Settings struct {
 	// MCPSend is what godwit mcp's send_draft does (通过 MCP 发送):
 	// MCPSendOff, MCPSendConfirm (the default; "" too) or MCPSendDirect.
 	MCPSend string
+	// AIDelete is AI 删除邮件 (ADR 0071), what Wit's and godwit mcp's deletes
+	// do: AIDeleteOff, AIDeleteConfirm or AIDeleteAllow (the default; "" too).
+	AIDelete string `json:",omitempty"`
+	// HoldDays is 待删除期, the days mail AI deleted waits before it is
+	// deleted for good: one of HoldDayChoices; 0 is DefaultHoldDays.
+	HoldDays int `json:",omitempty"`
 	// MCPHTTP serves godwit mcp's tools over HTTP on 127.0.0.1:MCPHTTPPort
 	// while the backend runs and the Local API is on (ADR 0057); off by
 	// default. MCPHTTPPort 0 is DefaultMCPHTTPPort.
@@ -387,6 +393,10 @@ func (st Settings) validate(kept []mask.Rule) error {
 		return fmt.Errorf("invalid remote images mode %q", st.RemoteImages)
 	case !in(st.MCPSend, "", MCPSendOff, MCPSendConfirm, MCPSendDirect):
 		return fmt.Errorf("invalid MCP send level %q", st.MCPSend)
+	case !in(st.AIDelete, "", AIDeleteOff, AIDeleteConfirm, AIDeleteAllow):
+		return fmt.Errorf("invalid AI delete level %q", st.AIDelete)
+	case st.HoldDays != 0 && !slices.Contains(HoldDayChoices, st.HoldDays):
+		return fmt.Errorf("invalid hold of %d days", st.HoldDays)
 	case st.MCPHTTPPort != 0 && (st.MCPHTTPPort < MinMCPHTTPPort || st.MCPHTTPPort > 65535):
 		return fmt.Errorf("the MCP port must be between %d and 65535", MinMCPHTTPPort)
 	case !in(st.ComposeFormat, "", FormatHTML, FormatPlain):
@@ -644,7 +654,7 @@ func (s *Service) SetSettings(ctx context.Context, st Settings) (Settings, error
 		}
 		stmts = append(stmts, c)
 	}
-	if e, ok := apiAudit(ctx, "SetSettings", 0); ok && (mcpSendRank(st.MCPSend) > mcpSendRank(stored.MCPSend) || arrive || st.MCPHTTP && !stored.MCPHTTP) {
+	if e, ok := apiAudit(ctx, "SetSettings", 0); ok && (mcpSendRank(st.MCPSend) > mcpSendRank(stored.MCPSend) || aiDeleteRank(st.AIDelete) > aiDeleteRank(stored.AIDelete) || holdDays(st) < holdDays(stored) || arrive || st.MCPHTTP && !stored.MCPHTTP) {
 		stmts = append(stmts, gateway.Audit(e, s.secrets.Redact))
 	}
 	if _, err := s.db.Transaction(ctx, stmts); err != nil {
@@ -690,6 +700,17 @@ func (s *Service) SetSettings(ctx context.Context, st Settings) (Settings, error
 		st.DefaultModel, st.DefaultModelBy = gw, gwBy
 	}
 	return st, nil
+}
+
+// aiDeleteRank orders AI 删除邮件 by how much it lets AI delete.
+func aiDeleteRank(level string) int {
+	switch level {
+	case AIDeleteOff:
+		return 0
+	case AIDeleteConfirm:
+		return 1
+	}
+	return 2
 }
 
 func mcpSendRank(level string) int {

@@ -159,7 +159,12 @@ func StatusDot(s Status) ui.Element {
 	case Idle:
 		color = t.Idle
 	}
-	return ui.Box().Style(style.Width(theme.StatusDot), style.Height(theme.StatusDot)).Style(style.NoShrink(true), style.Radius(t.Radius.Full), style.Background(color))
+	return Dot(color, theme.StatusDot)
+}
+
+// Dot is a round dot size across in color: a status's, a legend's key.
+func Dot(color style.Color, size float32) ui.Element {
+	return ui.Box().Style(style.Width(size), style.Height(size)).Style(style.NoShrink(true), style.Radius(theme.Of().Radius.Full), style.Background(color))
 }
 
 // Spinner shows that something is under way.
@@ -366,6 +371,32 @@ func Progress(done, total float32, label string) ui.Element {
 	return ui.Row().Style(style.Width(style.Fill), style.Height(th.Space(1)), style.Radius(t.Radius.Full), style.Background(t.Border), style.Align(style.Stretch), style.Overflow(style.Clip)).Label(label).Children(func() {
 		ui.Box().Style(style.Grow(done), style.Background(t.Primary))
 		ui.Box().Style(style.Grow(max(0, total-done)))
+	})
+}
+
+// MeterPart is a part of a Meter: Value of its whole, drawn in Color.
+type MeterPart struct {
+	Value float32
+	Color style.Color
+}
+
+// Meter is a bar of the parts of a whole, each as long as its share of total
+// and parted from the next by a gap of the track, the border gray, which the
+// rest of total leaves showing: 8 high (a Style height changes it), named label.
+func Meter(parts []MeterPart, total float32, label string) ui.Element {
+	c := ui.Current()
+	t, th := theme.Of(), ui.Untrack(c.Theme)
+	return ui.Row().Style(style.Width(style.Fill), style.Height(th.Space(2)), style.Gap(th.Space(0.5)), style.Radius(t.Radius.Full), style.Background(t.Border), style.Align(style.Stretch), style.Overflow(style.Clip)).Label(label).Children(func() {
+		rest := total
+		for _, p := range parts {
+			if p.Value > 0 {
+				ui.Box().Style(style.Grow(p.Value), style.Background(p.Color))
+				rest -= p.Value
+			}
+		}
+		if rest > 0 {
+			ui.Box().Style(style.Grow(rest))
+		}
 	})
 }
 

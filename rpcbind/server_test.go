@@ -75,9 +75,9 @@ func cacheFiles(dataDir string) int {
 
 // The mcp role's whole surface, compared with every method of *core.Service.
 func TestMCPAllowlistContents(t *testing.T) {
-	want := []string{"FindMessagesByMessageID", "GetDraft", "GetMessageText", "GetThread", "ListAccounts", "ListDrafts", "ListDraftsPage", "ListFolders",
-		"ListIdentities", "ListMessages", "ListSimpleLoginAliases", "ListThreads", "NewDraft", "OpenDraft", "OpenMessage", "RequestMCPSend", "SaveDraft", "SavedViews", "Search", "SearchContacts",
-		"SetDraftFrom", "SetDraftOpenPGP", "SetDraftSimpleLoginAlias", "SetThreadDeadline", "ViewContents", "ViewGroupPage"}
+	want := []string{"CleanupBatches", "CleanupRecord", "DeleteMail", "FindMessagesByMessageID", "GetCleanupList", "GetDraft", "GetMessageText", "GetThread", "ListAccounts", "ListDrafts", "ListDraftsPage", "ListFolders",
+		"ListIdentities", "ListMessages", "ListSimpleLoginAliases", "ListThreads", "NewDraft", "OpenCleanup", "OpenDraft", "OpenMessage", "ProposeCleanup", "RequestMCPSend", "SaveDraft", "SavedViews", "Search", "SearchContacts",
+		"SetDraftFrom", "SetDraftOpenPGP", "SetDraftSimpleLoginAlias", "SetThreadDeadline", "StorageUsage", "UndoCleanup", "ViewContents", "ViewGroupPage"}
 	newMode := []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`"new"`), json.RawMessage(`0`)}
 	var got []string
 	for m := range reflect.TypeFor[*core.Service]().Methods() {
@@ -91,6 +91,12 @@ func TestMCPAllowlistContents(t *testing.T) {
 		assert.True(t, rpcbind.Expose(m), "%s must be callable at all", m)
 	}
 	assert.False(t, rpc.MCPAllowed("NewDraft", []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`"forward"`), json.RawMessage(`2`)}))
+	// Only the user's click in Godwit deletes past the hold (ADR 0071).
+	for _, m := range []string{"ConfirmCleanup", "FinalizeDelete"} {
+		assert.False(t, rpc.MCPAllowed(m, []json.RawMessage{json.RawMessage(`1`)}), m)
+		assert.False(t, rpcbind.Expose(m), m)
+		assert.True(t, rpcbind.ExposeUI(m), m)
+	}
 	assert.True(t, rpcbind.Expose("CancelOutbox"), "full may undo a send")
 	// An injected agent must not make the user's machine POST anywhere (#218); full may.
 	for _, m := range []string{"Unsubscribe", "UnsubscribeMethod", "NewMailtoDraft"} {
@@ -395,6 +401,24 @@ func TestAuditSendRevision(t *testing.T) {
 	require.NoError(t, full.Call(ctx, "SaveDraft", &d, d))
 	require.NoError(t, full.Call(ctx, "SendRevision", nil, d.ID, d.Revision))
 	assert.Equal(t, [][]any{{"local_api", "SendRevision", d.ID, ""}}, auditRows(t, e.DataDir))
+}
+
+// full's DeleteMail holds the mail and writes its batch's audit row (ADR
+// 0071), as the user's own program.
+func TestAuditDeleteMail(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	acc := e.AddAccount(t, "alice@example.com")
+	e.Deliver(t, acc.ID, "INBOX", coretest.Msg("news@shop.example", "alice@example.com", "Sale", "Old news.",
+		coretest.Date(time.Now().AddDate(-1, 0, 0))))
+	page, err := e.Svc.ListMessages(ctx, core.View{Unified: "inbox"}, "", 0)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	var r core.DeleteReceipt
+	require.NoError(t, dial(t, listen(t, e.Svc), rpc.RoleFull).Call(ctx, "DeleteMail", &r, core.DeleteRequest{IDs: []int64{page.Items[0].ID}, Reason: "old news"}))
+	assert.Equal(t, 1, r.Messages)
+	require.NotZero(t, r.BatchID)
+	assert.Equal(t, [][]any{{"local_api", "DeleteMail", r.BatchID, ""}}, auditRows(t, e.DataDir))
 }
 
 // 批准并发送 (ADR 0043) sends from the interface alone, audited as the ui's

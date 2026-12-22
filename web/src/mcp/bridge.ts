@@ -36,6 +36,11 @@ export const text = (r: Result) =>
 export const callTool = (name: string, args: Record<string, unknown>) =>
   request("tools/call", { name, arguments: args }) as Promise<Result>;
 
+let hostLocale: string | undefined;
+
+/** The language the host shows (its hostContext's), else the browser's. */
+export const locale = () => hostLocale ?? navigator.language;
+
 const theme = (ctx: unknown) => {
   const t = (ctx as { theme?: string } | undefined)?.theme;
   if (t === "light" || t === "dark") document.documentElement.style.colorScheme = t;
@@ -63,6 +68,7 @@ export async function connect(name: string, onResult: (r: Result) => void) {
     appCapabilities: {},
   })) as { hostContext?: unknown };
   theme(init?.hostContext);
+  hostLocale = (init?.hostContext as { locale?: string } | undefined)?.locale || undefined;
   send({ method: "ui/notifications/initialized" });
   // The body, not the root: the root is at least the frame's height, so the card could not shrink.
   new ResizeObserver(() => {

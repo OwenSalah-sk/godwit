@@ -91,5 +91,23 @@ footer {
   margin-top: 12px;
 }
 .status {
+  flex: 1;
   margin: 0;
+}
+/* propose_cleanup's list: a checkbox, the sender and the size, then its tag and subjects. */
+section label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0 8px;
+  align-items: baseline;
+  cursor: pointer;
+}
+.reason,
+.tag {
+  color: GrayText;
+  overflow-wrap: anywhere;
+}
+section label .snippet,
+section label .tag {
+  grid-column: 2 / -1;
 }

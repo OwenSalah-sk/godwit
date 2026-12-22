@@ -226,6 +226,30 @@ func (r *Receiver) Headers(ctx context.Context, folder backend.FolderRef, refs [
 	return out, nil
 }
 
+// Quota implements backend.QuotaReader: the STORAGE resource of INBOX's quota
+// roots (RFC 9208), which counts in units of 1024 bytes.
+func (r *Receiver) Quota(ctx context.Context) (_ backend.Quota, err error) {
+	defer r.trace(&err)
+	c, wd, err := r.guarded(ctx)
+	if err != nil {
+		return backend.Quota{}, err
+	}
+	defer wd.stop(&err)
+	if !c.Caps().Has(imap.CapQuota) {
+		return backend.Quota{}, backend.ErrUnsupported
+	}
+	roots, err := c.GetQuotaRoot("INBOX").Wait()
+	if err != nil {
+		return backend.Quota{}, err
+	}
+	for _, q := range roots {
+		if res, ok := q.Resources[imap.QuotaResourceStorage]; ok && res.Limit > 0 {
+			return backend.Quota{Used: res.Usage * 1024, Limit: res.Limit * 1024}, nil
+		}
+	}
+	return backend.Quota{}, backend.ErrUnsupported
+}
+
 // literal is a FETCH's body section being read.
 type literal struct {
 	io.Reader

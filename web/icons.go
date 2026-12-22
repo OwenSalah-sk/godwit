@@ -163,6 +163,8 @@ var RemixIcons = map[string]string{
 	"play":                           "node_modules/remixicon/icons/Media/play-line.svg",
 	"plus":                           "node_modules/remixicon/icons/System/add-line.svg",
 	"printer":                        "node_modules/remixicon/icons/Business/printer-line.svg",
+	"pie-chart-2":                    "node_modules/remixicon/icons/Business/pie-chart-2-line.svg",
+	"pie-chart-2-fill":               "node_modules/remixicon/icons/Business/pie-chart-2-fill.svg",
 	"puzzle":                         "node_modules/remixicon/icons/Development/puzzle-line.svg",
 	"puzzle-fill":                    "node_modules/remixicon/icons/Development/puzzle-fill.svg",
 	"question":                       "node_modules/remixicon/icons/System/question-line.svg",
@@ -277,6 +279,8 @@ var BrandIcons = map[string]string{
 //go:embed node_modules/remixicon/icons/Business/mail-forbid-line.svg
 //go:embed node_modules/remixicon/icons/Business/mail-line.svg
 //go:embed node_modules/remixicon/icons/Business/mail-open-line.svg
+//go:embed node_modules/remixicon/icons/Business/pie-chart-2-fill.svg
+//go:embed node_modules/remixicon/icons/Business/pie-chart-2-line.svg
 //go:embed node_modules/remixicon/icons/Business/printer-line.svg
 //go:embed node_modules/remixicon/icons/Business/reply-all-line.svg
 //go:embed node_modules/remixicon/icons/Business/reply-line.svg

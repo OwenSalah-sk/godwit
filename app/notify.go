@@ -39,6 +39,10 @@ func (a *App) openNotification(id string, suppressAutoSummary bool) {
 		a.loadMCPSends()
 		return
 	}
+	if list, ok := core.ParseOpenTarget(id, core.OpenCleanupPrefix); ok { // its window shows over the page, which stays
+		a.openCleanup(list)
+		return
+	}
 	// One click may reach both processes, within moments; the same
 	// notification opened again later is the user's.
 	if at, ok := a.noteSeen[id]; ok && a.clock.Now().Sub(at) < noteDedupe {
@@ -92,6 +96,8 @@ func (a *App) notificationRoute(ctx context.Context, id string) (Route, bool, er
 			return Route{}, false, err
 		}
 		return Route{Page: PageMail, View: core.View{FolderID: m.FolderID}, ThreadID: m.ThreadID, MessageID: m.ID}, true, nil
+	case strings.TrimSuffix(cleanupNote, ":"): // a held batch: the cleanup record
+		return Route{Page: PageSettings, Settings: "cleanup"}, true, nil
 	case "account":
 		fs, err := a.svc.ListFolders(ctx, n)
 		if err != nil {

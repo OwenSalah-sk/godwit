@@ -137,6 +137,7 @@ type settingsPage struct {
 	labels       *labelsView
 	rules        *rulesView
 	addressBooks *addressBooksView
+	storage      *storageView
 
 	// security rescan
 	secDays     int
@@ -156,7 +157,7 @@ type settingsPage struct {
 func newSettingsPage(a *App) *settingsPage {
 	return &settingsPage{a: a, forms: map[int64]*accountForm{}, usage: map[int64]int64{}, imgSize: -1, appDates: -1, boxes: map[int64]*mailbox{}, reauth: map[int64]bool{}, rechecking: map[int64]bool{}, toGraph: map[int64]bool{}, sigDocs: map[int64]sigDoc{},
 		secDays: 30,
-		update:  a.svc.UpdateAccount, models: &modelsView{a: a, checkService: a.svc.CheckModelService, testService: a.svc.TestCapability, testPlugin: a.svc.TestPluginModel, serviceAvatar: a.svc.ModelServiceAvatar}, ext: &extView{a: a}, labels: newLabelsView(a), rules: &rulesView{a: a}, addressBooks: newAddressBooksView(a)}
+		update:  a.svc.UpdateAccount, models: &modelsView{a: a, checkService: a.svc.CheckModelService, testService: a.svc.TestCapability, testPlugin: a.svc.TestPluginModel, serviceAvatar: a.svc.ModelServiceAvatar}, ext: &extView{a: a}, labels: newLabelsView(a), rules: &rulesView{a: a}, addressBooks: newAddressBooksView(a), storage: newStorageView(a)}
 }
 
 // section is the page shown: an unknown or missing account or address book
@@ -269,6 +270,8 @@ func (p *settingsPage) refresh(hints []events.Event) {
 		}
 	case sec == "masklog" && hints == nil:
 		p.readMaskLog()
+	case settingsParent(sec) == "storage" && (hints == nil || slices.ContainsFunc(hints, func(ev events.Event) bool { return ev.Type == events.CleanupChanged })):
+		p.storage.load(sec)
 	case sec == "rules" && hints == nil:
 		p.rules.closeEditor()
 		p.rules.load()
@@ -300,6 +303,12 @@ func (p *settingsPage) Title() (string, string) {
 	}
 	if sec == "masklog" {
 		return i18n.T("settings.heading"), i18n.T("settings.privacy") + " · " + i18n.T("settings.masking.log")
+	}
+	if acc, ok := p.storage.account(sec); ok {
+		return i18n.T("settings.heading"), pageName("storage") + " · " + accountAddr(acc)
+	}
+	if sec == "cleanup" {
+		return i18n.T("settings.heading"), pageName("storage") + " · " + pageName(sec)
 	}
 	return i18n.T("settings.heading"), pageName(settingsParent(sec))
 }
@@ -397,6 +406,8 @@ func (p *settingsPage) content(th *ui.Theme) {
 						p.labels.view(p)
 					case sec == "rules":
 						p.rules.view()
+					case settingsParent(sec) == "storage":
+						p.storage.page(sec, p.cleanupSection)
 					case sec == "skills":
 						p.ext.skillsPage()
 					case sec == "plugins":

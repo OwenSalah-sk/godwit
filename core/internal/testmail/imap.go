@@ -27,6 +27,7 @@ type config struct {
 	xoauth2                                          func(token string) bool // accepts an XOAUTH2 token; nil = not offered
 	sent                                             *IMAP                   // SMTP only: SaveToSent target
 	loginOnly                                        bool                    // SMTP only: AUTH LOGIN instead of PLAIN
+	quota                                            *[2]int64               // IMAP only: STORAGE usage and limit, in KiB
 }
 
 // Option customises StartIMAP and StartSMTP; each option says which servers it affects.
@@ -41,6 +42,12 @@ func WithXOAuth2(token string) Option {
 // ValidAccess. The XOAUTH2 user may be alice or an alice@ address.
 func WithXOAuth2Func(valid func(token string) bool) Option {
 	return func(c *config) { c.xoauth2 = valid }
+}
+
+// WithQuota makes the IMAP server offer QUOTA and answer GETQUOTAROOT with one
+// root whose STORAGE resource is usedKiB of limitKiB.
+func WithQuota(usedKiB, limitKiB int64) Option {
+	return func(c *config) { c.quota = &[2]int64{usedKiB, limitKiB} }
 }
 
 // RequireID makes the IMAP server refuse SELECT with "NO Unsafe Login" until the
@@ -195,6 +202,8 @@ func literalLen(line []byte) int {
 var idCmd = regexp.MustCompile(`(?i)^([^ ]+) ID (.*)\r?\n$`)
 
 // idString matches a quoted string in ID parameters.
+var quotaRootCmd = regexp.MustCompile(`(?i)^([^ ]+) GETQUOTAROOT `)
+
 var idString = regexp.MustCompile(`"((?:[^"\\]|\\.)*)"`)
 
 // tconn is an accepted connection that can be killed mid-FETCH. Both directions
@@ -237,6 +246,11 @@ func (c *tconn) Read(p []byte) (int, error) {
 		if err == nil {
 			if m := idCmd.FindSubmatch(line); m != nil && !c.midCmd {
 				c.handleID(string(m[1]), string(m[2]))
+				continue
+			}
+			if m := quotaRootCmd.FindSubmatch(line); m != nil && !c.midCmd && c.s.cfg.quota != nil {
+				q := c.s.cfg.quota
+				fmt.Fprintf(c.Conn, "* QUOTAROOT INBOX \"\"\r\n* QUOTA \"\" (STORAGE %d %d)\r\n%s OK GETQUOTAROOT completed\r\n", q[0], q[1], m[1])
 				continue
 			}
 			if c.s.cfg.gmail && !c.midCmd {
@@ -311,6 +325,9 @@ func (c *tconn) rewrite(b []byte) []byte {
 			}
 			if c.s.cfg.gmail {
 				l = append(l[:len(l):len(l)], " X-GM-EXT-1"...)
+			}
+			if c.s.cfg.quota != nil {
+				l = append(l[:len(l):len(l)], " QUOTA"...) // imapserver advertises only what it implements
 			}
 			return append(l[:len(l):len(l)], " ID"...) // copy: l aliases line; ID is answered by Read
 		})

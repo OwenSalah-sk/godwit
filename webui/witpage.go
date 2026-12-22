@@ -823,3 +823,106 @@ func (p *WitPage) Search(ctx context.Context) error {
 	p.w.d.Search()
 	return nil
 }
+
+// CleanupCard is a cleanup list as the Wit page's card shows it (ADR 0071).
+// State: open, expired (past its 24 hours) or confirmed.
+type CleanupCard struct {
+	ID       int64              `json:"id"`
+	Source   string             `json:"source"`
+	Reason   string             `json:"reason"` // the AI's words
+	Messages int                `json:"messages"`
+	Bytes    int64              `json:"bytes"`
+	State    string             `json:"state"`
+	Groups   []CleanupCardGroup `json:"groups"`
+}
+
+// CleanupCardGroup is one sender's mail of Kind suggested or maybe, or the
+// protected mail of one reason (Kind protected, Sender empty).
+type CleanupCardGroup struct {
+	Kind      string            `json:"kind"`
+	Sender    string            `json:"sender"`
+	Name      string            `json:"name"`
+	Protected string            `json:"protected"`
+	Messages  int               `json:"messages"`
+	Bytes     int64             `json:"bytes"`
+	Items     []CleanupCardItem `json:"items"`
+}
+
+// CleanupCardItem is a message of a group, checked as the list suggests;
+// its Bytes add up to what the checked mail frees.
+type CleanupCardItem struct {
+	ID      int64 `json:"id"`
+	Bytes   int64 `json:"bytes"`
+	Checked bool  `json:"checked"`
+}
+
+// CleanupDone is what a confirm deleted; Due (Unix ms) is when its undo ends.
+type CleanupDone struct {
+	Batch    int64 `json:"batch"`
+	Messages int   `json:"messages"`
+	Bytes    int64 `json:"bytes"`
+	Due      int64 `json:"due"`
+}
+
+// CleanupUndo is what undoing a confirm did: Restored messages, Changed ones
+// the user changed since, Gone ones already deleted for good.
+type CleanupUndo struct {
+	Restored int `json:"restored"`
+	Changed  int `json:"changed"`
+	Gone     int `json:"gone"`
+}
+
+// CleanupList reads cleanup list id for the card a propose_cleanup or
+// delete_mail result shows.
+func (p *WitPage) CleanupList(ctx context.Context, id int64) (CleanupCard, error) {
+	_, svc, err := p.w.caller(ctx)
+	if err != nil {
+		return CleanupCard{}, keyed(err)
+	}
+	l, err := svc.GetCleanupList(ctx, id)
+	if err != nil {
+		return CleanupCard{}, keyed(err)
+	}
+	c := CleanupCard{ID: l.ID, Source: l.Source, Reason: l.Reason, Messages: l.Messages, Bytes: l.Bytes, State: "open", Groups: []CleanupCardGroup{}}
+	switch {
+	case l.BatchID != 0:
+		c.State = "confirmed"
+	case time.Now().After(l.Expires):
+		c.State = "expired"
+	}
+	for _, g := range l.Groups {
+		cg := CleanupCardGroup{Kind: g.Kind, Sender: g.Sender, Name: g.Name, Protected: g.Protected, Messages: g.Messages, Bytes: g.Bytes, Items: []CleanupCardItem{}}
+		for _, it := range g.Items {
+			cg.Items = append(cg.Items, CleanupCardItem{ID: it.ID, Bytes: it.Bytes, Checked: it.Checked})
+		}
+		c.Groups = append(c.Groups, cg)
+	}
+	return c, nil
+}
+
+// ConfirmCleanup deletes the checked mail ids of cleanup list id for good,
+// at once: the user's click on the card (core ConfirmCleanup, uiOnly).
+func (p *WitPage) ConfirmCleanup(ctx context.Context, id int64, ids []int64) (CleanupDone, error) {
+	_, svc, err := p.w.caller(ctx)
+	if err != nil {
+		return CleanupDone{}, keyed(err)
+	}
+	r, err := svc.ConfirmCleanup(context.WithoutCancel(ctx), id, ids)
+	if err != nil {
+		return CleanupDone{}, keyed(err)
+	}
+	return CleanupDone{Batch: r.BatchID, Messages: r.Messages, Bytes: r.Bytes, Due: r.Due.UnixMilli()}, nil
+}
+
+// UndoCleanup takes back the confirm that made batch, while its delete waits.
+func (p *WitPage) UndoCleanup(ctx context.Context, batch int64) (CleanupUndo, error) {
+	_, svc, err := p.w.caller(ctx)
+	if err != nil {
+		return CleanupUndo{}, keyed(err)
+	}
+	u, err := svc.UndoCleanup(context.WithoutCancel(ctx), batch, nil)
+	if err != nil {
+		return CleanupUndo{}, keyed(err)
+	}
+	return CleanupUndo{Restored: u.Restored, Changed: u.Changed, Gone: u.Gone}, nil
+}

@@ -549,6 +549,15 @@ type Receiver interface {
 	Close() error
 }
 
+// Quota is the account's storage on its server, in bytes (ADR 0071).
+type Quota struct{ Used, Limit int64 }
+
+// QuotaReader is a Receiver that can read the account's storage quota.
+// ErrUnsupported: the server reports none.
+type QuotaReader interface {
+	Quota(ctx context.Context) (Quota, error)
+}
+
 // Sender is an account's sending backend. The outbox, approvals and sending
 // at most once stay in core (ADR 0003, 0006).
 type Sender interface {

@@ -71,12 +71,12 @@ func TestMailtoOfRoundTrip(t *testing.T) {
 }
 
 func TestValidOpenTarget(t *testing.T) {
-	for _, what := range []string{OpenWindow, OpenCompose, "draft:3", "message:3", "account:2", "mailto:bob@x", "MAILTO:bob@x", "godwit://draft/3"} {
+	for _, what := range []string{OpenWindow, OpenCompose, "draft:3", "message:3", "account:2", "cleanup:4", "mailto:bob@x", "MAILTO:bob@x", "godwit://draft/3"} {
 		if !ValidOpenTarget(what) {
 			t.Errorf("%q not taken", what)
 		}
 	}
-	for _, what := range []string{"", "draft:", "draft:x", "message:-1", "mcp_send:1", "https://x", "file:///etc/passwd", "settings"} {
+	for _, what := range []string{"", "draft:", "draft:x", "message:-1", "mcp_send:1", "cleanup:", "https://x", "file:///etc/passwd", "settings"} {
 		if ValidOpenTarget(what) {
 			t.Errorf("%q taken", what)
 		}

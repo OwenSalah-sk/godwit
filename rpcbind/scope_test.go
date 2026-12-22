@@ -115,6 +115,31 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	cDraft = must(t)(e.Svc.SaveDraft(ctx, cDraft)).(core.Draft)
 	cReplyDraft := must(t)(e.Svc.NewDraft(ctx, c.ID, "reply", cArchived.ID)).(core.Draft)
 	viewID := must(t)(e.Svc.SaveView(ctx, core.SavedView{Name: "All", Icon: "team", Doc: core.SavedViewDoc{Match: core.MatchAll}})).(int64)
+	// Cleanup (ADR 0071), done by the user in Godwit: a batch of B's old mail,
+	// one of B's and C's chosen mail, and cleanup lists of B's mail and of B's
+	// and C's.
+	old := coretest.Date(time.Now().AddDate(-1, 0, 0))
+	e.Deliver(t, b.ID, "INBOX", coretest.Msg("Zq7 Old <zq7o@leak.example>", "bert@leak.example", "Zq7 old one", "Zq7 old.", old))
+	e.Deliver(t, b.ID, "INBOX", coretest.Msg("Zq7 Old <zq7o@leak.example>", "bert@leak.example", "Zq7 old two", "Zq7 old.", old))
+	e.Deliver(t, c.ID, "INBOX", coretest.Msg("dave@example.com", "cora@example.com", "Cora old", "Old.", old))
+	idOf := func(folder int64, subject string) int64 {
+		for _, m := range must(t)(e.Svc.ListMessages(ctx, core.View{FolderID: folder}, "", 0)).(core.MessagePage).Items {
+			if m.Subject == subject {
+				return m.ID
+			}
+		}
+		t.Fatalf("no %q", subject)
+		return 0
+	}
+	bBatch := must(t)(e.Svc.DeleteMail(ctx, core.DeleteRequest{IDs: []int64{idOf(bMsg.FolderID, "Zq7 old one")}})).(core.DeleteReceipt)
+	cOld := idOf(cInbox, "Cora old")
+	// Held, the mail leaves the chosen INBOX for Trash: the record still
+	// counts it by the folder it was deleted from.
+	mixedBatch := must(t)(e.Svc.DeleteMail(ctx, core.DeleteRequest{IDs: []int64{idOf(bMsg.FolderID, "Zq7 old two"), cOld}})).(core.DeleteReceipt)
+	require.Equal(t, 1, bBatch.Messages)
+	require.Equal(t, 2, mixedBatch.Messages)
+	bList := must(t)(e.Svc.ProposeCleanup(ctx, core.ProposeRequest{IDs: []int64{bMsg.ID}})).(core.CleanupList)
+	mixedList := must(t)(e.Svc.ProposeCleanup(ctx, core.ProposeRequest{IDs: []int64{bMsg.ID, cStatus.ID}})).(core.CleanupList)
 	img := filepath.Join(t.TempDir(), "dot.png")
 	require.NoError(t, os.WriteFile(img, pngDot(), 0o600))
 	dir := listen(t, e.Svc)
@@ -257,9 +282,31 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(w bool) []any { return []any{pick(w, bDraft.ID), 0, rev()} },
 			func(w bool) []any { return []any{pick(w, cDraft.ID), 1, revOf(cDraft.ID)} },
 		},
-		"SavedViews":    {func(bool) []any { return nil }},
-		"ViewContents":  {func(bool) []any { return []any{viewID, 50} }},
-		"ViewGroupPage": {func(bool) []any { return []any{viewID, core.ViewGroupOther, "", 50} }},
+		// An account given in part counts the scope's mail and has no quota.
+		"StorageUsage": {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{c.ID} }},
+		// B's mail is not deleted, listed or restored, and B's batches and lists answer as missing;
+		// one with C's chosen mail too shows only that.
+		"DeleteMail": {
+			func(w bool) []any { return []any{core.DeleteRequest{IDs: []int64{pick(w, bMsg.ID)}}} },
+			func(w bool) []any {
+				return []any{core.DeleteRequest{Filter: &core.MailFilter{AccountID: pick(w, b.ID)}}}
+			},
+			func(w bool) []any {
+				return []any{core.DeleteRequest{Filter: &core.MailFilter{FolderID: pick(w, cArchive)}}}
+			},
+		},
+		"ProposeCleanup": {
+			func(w bool) []any { return []any{core.ProposeRequest{IDs: []int64{pick(w, bMsg.ID)}}} },
+			func(w bool) []any { return []any{core.ProposeRequest{Maybe: []int64{pick(w, cArchived.ID)}}} },
+		},
+		"GetCleanupList": {func(w bool) []any { return []any{pick(w, bList.ID)} }, func(bool) []any { return []any{mixedList.ID} }},
+		"OpenCleanup":    {func(w bool) []any { return []any{pick(w, bList.ID), []int64{bMsg.ID}} }},
+		"UndoCleanup":    {func(w bool) []any { return []any{pick(w, bBatch.BatchID), []int64(nil)} }},
+		"CleanupRecord":  {func(w bool) []any { return []any{pick(w, bBatch.BatchID)} }, func(bool) []any { return []any{mixedBatch.BatchID} }},
+		"CleanupBatches": {func(bool) []any { return nil }},
+		"SavedViews":     {func(bool) []any { return nil }},
+		"ViewContents":   {func(bool) []any { return []any{viewID, 50} }},
+		"ViewGroupPage":  {func(bool) []any { return []any{viewID, core.ViewGroupOther, "", 50} }},
 	}
 	params := []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`"new"`), json.RawMessage(`0`), json.RawMessage(`true`)} // NewDraft's and AddAttachmentAt's allowed forms
 	var allowed, covered []string
@@ -306,7 +353,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	drafts := func() string {
 		return call(full, "GetDraft", []any{bDraft.ID}) + call(full, "GetDraft", []any{cDraft.ID}) + call(full, "ListDrafts", []any{c.ID})
 	}
-	before := drafts()
+	before, audited := drafts(), auditRows(t, e.DataDir)
 	for method, calls := range cases {
 		for i, args := range calls {
 			withB, without := call(mcp, method, args(true)), call(mcp, method, args(false))
@@ -327,7 +374,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	assert.Empty(t, e.Sent(b.ID))
 	assert.Empty(t, e.Sent(c.ID))
 	assert.Empty(t, must(t)(e.Svc.PendingMCPSends(ctx)), "no send of B's or C's draft asked for")
-	assert.Empty(t, auditRows(t, e.DataDir), "a call outside the scope, as one on nothing, is not audited")
+	assert.Equal(t, audited, auditRows(t, e.DataDir), "a call outside the scope, as one on nothing, is not audited")
 	assert.Empty(t, shown, "nothing outside the scope put on screen")
 
 	var accs []core.Account
@@ -346,6 +393,25 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	require.NoError(t, mcp.Call(ctx, "SetThreadDeadline", &removed, cAsk.ThreadID,
 		core.Deadline{Date: tomorrow, MessageID: cStatus.ID, Quote: "Status."}))
 	assert.Equal(t, core.RemovedDeadline{ThreadID: cAsk.ThreadID}, removed)
+	// Of a batch and a list with C's chosen mail and B's, mcp gets C's part, and undoes only it.
+	var rec core.CleanupBatch
+	require.NoError(t, mcp.Call(ctx, "CleanupRecord", &rec, mixedBatch.BatchID))
+	assert.Equal(t, 1, rec.Messages)
+	require.Len(t, rec.Items, 1)
+	assert.Equal(t, cOld, rec.Items[0].MessageID)
+	var batches []core.CleanupBatch
+	require.NoError(t, mcp.Call(ctx, "CleanupBatches", &batches))
+	require.Len(t, batches, 1, "B's own batch is left out")
+	assert.Equal(t, mixedBatch.BatchID, batches[0].ID)
+	assert.Equal(t, []string{"dave@example.com"}, batches[0].Senders)
+	var list core.CleanupList
+	require.NoError(t, mcp.Call(ctx, "GetCleanupList", &list, mixedList.ID))
+	assert.Equal(t, 1, list.Messages)
+	var undone core.UndoReceipt
+	require.NoError(t, mcp.Call(ctx, "UndoCleanup", &undone, mixedBatch.BatchID, []int64(nil)))
+	assert.Equal(t, core.UndoReceipt{Restored: 1}, undone)
+	require.NoError(t, full.Call(ctx, "CleanupRecord", &rec, mixedBatch.BatchID))
+	assert.Equal(t, 1, rec.Held, "B's mail is still held")
 	assert.True(t, sees(full), "full is not scoped")
 	assert.True(t, sees(ui), "ui is not scoped")
 	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{}))

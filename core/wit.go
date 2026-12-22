@@ -54,9 +54,9 @@ import (
 // included): a tool reaches Ask only by being named here.
 var askTools = []string{
 	"search_mail", "search_contacts", "get_message", "get_thread", "read_attachment", "classify_mail",
-	"list_skills", "use_skill", "read_skill_file", "create_skill", "get_account_profile", "create_draft",
+	"list_skills", "use_skill", "read_skill_file", "create_skill", "get_account_profile", "storage_usage", "create_draft",
 	"move_to_trash", "archive_mail", "mark_as_spam", "mark_as_read", "mark_as_unread",
-	"star_mail", "unstar_mail", "unsubscribe", "get_all_links", "open_link_in_browser",
+	"star_mail", "unstar_mail", "delete_mail", "propose_cleanup", "undo_cleanup", "cleanup_record", "unsubscribe", "get_all_links", "open_link_in_browser",
 	"reply_to_mail", "forward_mail", "list_drafts", "get_draft", "edit_draft", "delete_draft", "set_reply_deadline", proposeRuleTool, listRulesTool, askQuestionTool,
 }
 
@@ -298,6 +298,10 @@ func (s *Service) registerAskTools() {
 		"account_id is the account the draft goes from, 0 or none for the default one.",
 		object(map[string]any{"account_id": intProp}), s.getAccountProfile)
 	read("get_thread", "Read every mail of the thread a mail is in, by that mail's id.", object(map[string]any{"id": intProp}, "id"), s.getThread)
+	read("storage_usage", "What takes the space of the user's mailbox: the server's quota (when it reports one), and the stored mail's size by folder, attachment kind, top senders and largest messages. "+
+		"account_id is one account, 0 or none for each. covers_all_mail false means only the mail synced to this device was counted: "+
+		"say so, and that 设置 › 空间占用 › 分析全部邮件 counts all of it. It reads; nothing is deleted.",
+		object(map[string]any{"account_id": intProp}), s.witStorageUsage)
 	// No Egress: the judge is a model service, so its traffic is model traffic,
 	// as for the run itself (review #17).
 	read("classify_mail", "Ask typed questions about many messages at once: a predicate (the probability it holds), one choice of a list, or a score on levels. "+
@@ -347,8 +351,13 @@ func (s *Service) registerAskTools() {
 		}, "id", "date")},
 		Write: true, Exec: &executor{Prepare: s.prepareWitDeadline, Apply: s.applyWitDeadline}})
 
-	// Mail triage & flag tools
+	// Mail triage & flag tools: unstar_mail asks first (unstarring unprotects
+	// mail, ADR 0071); the others change mail at once (registerCleanupTools).
+	s.registerCleanupTools()
 	for _, b := range batchActions {
+		if b.name != "unstar_mail" {
+			continue
+		}
 		s.mustRegister(toolDesc{Spec: ai.ToolSpec{
 			Name:        b.name,
 			Description: b.desc,

@@ -216,6 +216,18 @@ type Service interface {
 	SignatureCode(ctx context.Context, id int64) (string, error)
 	SignatureEditor(ctx context.Context, id int64) (string, error)
 	StarredCounts(ctx context.Context) (map[int64]int, int, error)
+	// 空间占用 (ADR 0071).
+	StorageUsage(ctx context.Context, accountID int64) (core.StorageReport, error)
+	Quotas(ctx context.Context) (map[int64]core.Quota, error)
+	StartStorageAnalysis(ctx context.Context, accountID int64) error
+	// The cleanup lists and record (ADR 0071).
+	GetCleanupList(ctx context.Context, id int64) (core.CleanupList, error)
+	ConfirmCleanup(ctx context.Context, id int64, ids []int64) (core.DeleteReceipt, error)
+	CleanupBatches(ctx context.Context) ([]core.CleanupBatch, error)
+	CleanupRecord(ctx context.Context, id int64) (core.CleanupBatch, error)
+	UndoCleanup(ctx context.Context, id int64, ids []int64) (core.UndoReceipt, error)
+	FinalizeDelete(ctx context.Context, id int64) error
+	StopStorageAnalysis(ctx context.Context, accountID int64) error
 	StopRescan(ctx context.Context) error
 	StopSecurityRescan(ctx context.Context) error
 	StoredHTML(ctx context.Context, id int64) (string, error)

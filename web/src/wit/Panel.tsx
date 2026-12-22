@@ -118,6 +118,7 @@ import type {
 } from "@/mygo";
 import { currentLocale, type T } from "@/shared/i18n";
 import { Citations, type Nums } from "./Citations";
+import { type CleanupApi, CleanupCard, cleanupListOf } from "./CleanupCard";
 import { type Command, CommandPicker } from "./Commands";
 import { witError } from "./errors";
 import { MailCard, senderName } from "./MailCard";
@@ -1281,6 +1282,7 @@ function Answer({
   onAgain,
   working,
   page,
+  cleanup,
   t,
 }: {
   m: WitUIMessage;
@@ -1300,6 +1302,7 @@ function Answer({
   /** What shows while the answer is live and nothing of it moves: the working line. */
   working: ReactNode;
   page: boolean;
+  cleanup?: CleanupApi;
   t: T;
 }) {
   // a message found gone since (opening it failed) is gone in every answer that cites it
@@ -1347,6 +1350,8 @@ function Answer({
   const calls = m.parts.filter((p): p is DynamicToolUIPart => p.type === "dynamic-tool");
   const requested = (p: DynamicToolUIPart) =>
     p.state === "approval-requested" ? approvals.get(p.approval.id) : undefined;
+  // a call whose result is a cleanup list shows it as its card, where the host can confirm one
+  const listOf = (p: DynamicToolUIPart) => (cleanup ? cleanupListOf(p) : undefined);
   // Calls of one tool in a row, each a plain line (no card), go as one line: each run by its first.
   const runs = new Map<number, DynamicToolUIPart[]>();
   let run: DynamicToolUIPart[] | undefined;
@@ -1354,7 +1359,8 @@ function Answer({
     if (
       p.type === "dynamic-tool" &&
       !requested(p) &&
-      !settled.some((a) => answers(a, p.toolCallId))
+      !settled.some((a) => answers(a, p.toolCallId)) &&
+      listOf(p) === undefined
     ) {
       if (run?.[0].toolName === p.toolName) run.push(p);
       else {
@@ -1370,7 +1376,8 @@ function Answer({
   });
   // a call with a card (waiting, or decided) shows it, never folded away
   const carded = (p: (typeof m.parts)[number]) =>
-    p.type === "dynamic-tool" && (!!requested(p) || settled.some((a) => answers(a, p.toolCallId)));
+    p.type === "dynamic-tool" &&
+    (!!requested(p) || settled.some((a) => answers(a, p.toolCallId)) || listOf(p) !== undefined);
   // What it did before its final text (the text after its last step) folds into one line per
   // stretch between cards, so a card keeps its place among the steps, when the stretch is more
   // than one line.
@@ -1499,6 +1506,26 @@ function Answer({
       );
     const done = settled.find((x) => answers(x, p.toolCallId));
     if (done) return <Settled key={p.toolCallId} a={done} onDraft={onDraft} t={t} />;
+    const list = listOf(p);
+    if (cleanup && list !== undefined)
+      return (
+        <CleanupCard
+          key={p.toolCallId}
+          id={list}
+          api={cleanup}
+          fallback={
+            <ToolLine
+              p={p}
+              running={false}
+              cites={cites}
+              nums={nums}
+              card={(n) => mail(n, false)}
+              t={t}
+            />
+          }
+          t={t}
+        />
+      );
     const ps = runs.get(i);
     if (!ps) return null; // a later call of a run: its first shows it
     return ps.length > 1 ? (
@@ -1739,6 +1766,7 @@ export function Panel({
   skills,
   onNew,
   popup,
+  cleanup,
 }: {
   info?: WitInfo;
   history: WitHistory;
@@ -1791,6 +1819,8 @@ export function Panel({
   onNew?(): void;
   /** Shows the input's menus (+, the model, /) as the system's; without it, web menus. */
   popup?: PopupMenu;
+  /** Reads and confirms the cleanup lists Wit proposes, as cards (the Wit page); without it, lines. */
+  cleanup?: CleanupApi;
   /** The page's input row and its input, which the page's toasts rise above and line up with. */
 }) {
   // A command's question: the skill as its menu names it (翻译成…, or the adjustment).
@@ -2817,6 +2847,7 @@ export function Panel({
                     })()}
                     working={working}
                     page={page}
+                    cleanup={cleanup}
                     t={t}
                   />
                 )}

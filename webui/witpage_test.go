@@ -1490,3 +1490,40 @@ func TestWitPageEditRule(t *testing.T) {
 	}
 	assert.Equal(t, []string{"pending"}, states, "back in the conversation, its card still asks")
 }
+
+// The card reads a cleanup list, confirms the checked mail and undoes it.
+func TestWitPageCleanup(t *testing.T) {
+	f := newWitPageFixture(t)
+	m := f.deliverOne(t, coretest.Msg("Bob <bob@x.org>", f.acc.Email, "Hi", "hi"))
+	l, err := f.e.Svc.ProposeCleanup(core.WithExternalSource(t.Context(), core.AuditLocalAPI), core.ProposeRequest{IDs: []int64{m.ID}, Reason: "old"})
+	require.NoError(t, err)
+
+	c, err := f.p.CleanupList(f.ctx(), l.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "open", c.State)
+	assert.Equal(t, "old", c.Reason)
+	require.Len(t, c.Groups, 1)
+	assert.Equal(t, "protected", c.Groups[0].Kind, "mail of the last 30 days")
+	require.Len(t, c.Groups[0].Items, 1)
+	assert.Equal(t, CleanupCardItem{ID: m.ID, Bytes: c.Bytes}, c.Groups[0].Items[0], "protected: unchecked")
+	assert.Positive(t, c.Bytes)
+
+	d, err := f.p.ConfirmCleanup(f.ctx(), l.ID, []int64{m.ID})
+	require.NoError(t, err)
+	assert.Equal(t, 1, d.Messages)
+	assert.Greater(t, d.Due, time.Now().UnixMilli(), "its undo still open")
+	c, err = f.p.CleanupList(f.ctx(), l.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "confirmed", c.State)
+	_, err = f.p.ConfirmCleanup(f.ctx(), l.ID, []int64{m.ID})
+	assert.Error(t, err, "confirmed once")
+
+	u, err := f.p.UndoCleanup(f.ctx(), d.Batch)
+	require.NoError(t, err)
+	assert.Equal(t, CleanupUndo{Restored: 1}, u)
+
+	_, err = f.p.CleanupList(context.Background(), l.ID)
+	assert.ErrorIs(t, err, ErrWrongPage)
+	_, err = f.p.ConfirmCleanup(context.Background(), l.ID, []int64{m.ID})
+	assert.ErrorIs(t, err, ErrWrongPage)
+}

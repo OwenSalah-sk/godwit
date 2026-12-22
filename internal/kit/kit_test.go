@@ -620,6 +620,33 @@ func TestKitAvatarInitial(t *testing.T) {
 	}
 }
 
+// TestKitMeterShares: each part is as long as its share of the whole, and
+// what the parts leave shows the track.
+func TestKitMeterShares(t *testing.T) {
+	var want struct{ a, b, track style.Color }
+	tt := ui.NewTester(themed(func() {
+		tk := theme.Of()
+		want.a, want.b, want.track = tk.Label("blue").Dot, tk.Label("orange").Dot, tk.Border
+		ui.Column().Style(style.Width(200)).Children(func() {
+			Meter([]MeterPart{{Value: 1, Color: want.a}, {Value: 1, Color: want.b}, {Value: 0, Color: tk.Danger}}, 4, "meter")
+		})
+	}), 300, 100)
+	tt.Frame()
+	r, ok := tt.Find("meter")
+	if !ok || r.W != 200 {
+		t.Fatalf("meter %+v, %v", r, ok)
+	}
+	img, y := tt.Image(), int(r.Y+r.H/2)
+	for _, c := range []struct {
+		x    float32
+		want style.Color
+	}{{0.12, want.a}, {0.38, want.b}, {0.75, want.track}} {
+		if got := img.RGBAAt(int(r.X+c.x*r.W), y); !near(got, c.want) {
+			t.Errorf("at %.0f%% %v, want %v", c.x*100, got, c.want.SRGB())
+		}
+	}
+}
+
 func TestKitSeparatorSizes(t *testing.T) {
 	tt := ui.NewTester(themed(func() {
 		ui.Column().Style(style.Width(200)).Children(func() {

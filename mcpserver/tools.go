@@ -28,6 +28,8 @@ var tools = []tool{
 		`{"type":"object","additionalProperties":false}`, listAccounts},
 	{"list_folders", "List an account's folders with their IDs, roles and unread counts.", true,
 		`{"type":"object","properties":{"account_id":{"type":"integer","minimum":1}},"required":["account_id"],"additionalProperties":false}`, listFolders},
+	{"storage_usage", "What takes an account's space on its mail server: the quota (when the server reports one), and the size of the mail Godwit stores by folder, attachment kind, top senders and largest messages. When covers all mail is no, only the mail synced to this device was counted: the user can count all of it in Godwit's Settings > Storage. It only reads.", true,
+		`{"type":"object","properties":{"account_id":{"type":"integer","minimum":1}},"required":["account_id"],"additionalProperties":false}`, storageUsage},
 	{"list_threads", "List conversations, newest first, in one folder (folder_id) or across every account's inbox or starred mail (unified); give exactly one. Pass next_cursor back as cursor for the next page.", true,
 		`{"type":"object","properties":{"folder_id":{"type":"integer","minimum":1},"unified":{"type":"string","enum":["inbox","starred"]},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":50}},"additionalProperties":false}`, listThreads},
 	{"list_views", "List the user's views (saved lists of the conversations that meet a view's conditions, such as the built-in To handle): each view's ID and name, its groups, and how many of its conversations have unread mail. Read one with list_view_threads.", true,
@@ -64,6 +66,14 @@ var tools = []tool{
 		`{"type":"object","properties":{"draft_id":{"type":"integer","minimum":1},"revision":{"type":"integer","minimum":1},"sign":{"type":"boolean"},"encrypt":{"type":"string","enum":["off","auto","on"]}},"required":["draft_id","revision"],"additionalProperties":false}`, setDraftOpenPGP},
 	{"set_reply_deadline", "Sets or clears the date by which the sender wants your reply to a conversation that is waiting on you. Needs the message that asks for it; a quote must appear word for word in that message. Stored only on this device and shown with its source; it reorders the user's views and never sends, moves or changes mail. It cannot replace or clear a date the user set.", false,
 		`{"type":"object","properties":{"thread_id":{"type":"integer","minimum":1},"message_id":{"type":"integer","minimum":1},"date":{"type":"string","description":"YYYY-MM-DD in the user's calendar; empty clears it"},"time":{"type":"string","description":"HH:MM, the user's local time; leave out for the end of the day"},"quote":{"type":"string","maxLength":` + strconv.Itoa(core.MaxDeadlineQuote) + `}},"required":["thread_id","message_id","date"],"additionalProperties":false}`, setReplyDeadline},
+	{"delete_mail", "Delete mail for good, after a hold: it leaves the user's lists at once, moves to Trash on its own mail server, and is deleted permanently when the hold ends (7 days unless the user chose 3 or 30); until then undo_cleanup or the user can take it back. While the user is here, use propose_cleanup instead, so they choose what goes. Pick the mail by message_ids, or by a filter (account_id, folder_id, from, before, larger_than, has_attachments; every one given must hold); give both and it must meet both. reason says why, and the user sees it as your words. Protected mail is never deleted, even when named: starred, answered, in a conversation the user wrote in or with a reply date, drafts, from someone the user wrote to, or received in the last 30 days; the result counts what was skipped. Past what may be deleted this way in 24 hours (5 GB or 20,000 messages), or when the user's AI deletes mail setting asks for confirmation, nothing is deleted: the delete becomes a cleanup list Godwit's window shows the user to confirm. When that setting is off, it fails. Tell the user the result as it is.", false,
+		`{"type":"object","properties":{` + pickProps + `},"required":["reason"],"additionalProperties":false}`, deleteMail},
+	{"open_cleanup", "Open a cleanup list (list_id, from propose_cleanup) in Godwit's window on the user's screen and bring Godwit to the front, with message_ids checked (left out: as the list suggests), for the user to confirm there. It deletes nothing: only the user's click in Godwit does, and what they confirm is deleted for good at once.", false,
+		`{"type":"object","properties":{"list_id":{"type":"integer","minimum":1},"message_ids":{"type":"array","items":{"type":"integer","minimum":1}}},"required":["list_id"],"additionalProperties":false}`, openCleanup},
+	{"undo_cleanup", "Take back a cleanup batch (batch_id, from delete_mail or cleanup_record), or some of its messages (message_ids): mail waiting to be deleted for good goes back to the folder it was in, and a change Godwit's AI made to mail (trash, archive, spam, read, star) is reversed. Mail the user moved or changed since is left as it is, and mail already deleted for good is gone; the result counts each.", false,
+		`{"type":"object","properties":{"batch_id":{"type":"integer","minimum":1},"message_ids":{"type":"array","items":{"type":"integer","minimum":1}}},"required":["batch_id"],"additionalProperties":false}`, undoCleanup},
+	{"cleanup_record", "Read the cleanup record, what AI, programs and the user deleted or changed: without batch_id, the batches of the last 30 days, newest first (who made each, why, how many messages, and when held mail is deleted for good); with batch_id, that batch and each message's sender, subject and state (held, deleted, kept: taken out of Trash since, undone, done: a change made). It only reads.", true,
+		`{"type":"object","properties":{"batch_id":{"type":"integer","minimum":1}},"additionalProperties":false}`, cleanupRecord},
 }
 
 var shows = []show{
@@ -71,6 +81,8 @@ var shows = []show{
 		draftArgs, getDraft}, "draft"},
 	{tool{"show_mail", "Show the user a message (message_id) or a conversation (thread_id) as a card they can read, where the host can display one; give exactly one. Elsewhere it returns what get_message or get_thread does. Call it only when the user wants to see mail, not to read it yourself (use get_message or get_thread).", true,
 		`{"type":"object","properties":{"message_id":{"type":"integer","minimum":1},"thread_id":{"type":"integer","minimum":1}},"additionalProperties":false}`, showMail}, "mail"},
+	{tool{"propose_cleanup", "Propose mail to delete as a cleanup list the user checks and confirms in Godwit: call it only when the user wants to clean up mail with you, and use it rather than delete_mail while they are here. Nothing is deleted until the user confirms in Godwit, and then what they checked is deleted for good at once. Give the mail to suggest by message_ids or a filter, as delete_mail takes them, and maybe: message_ids you think may still be of use; reason says why, as your words. Godwit lists it by sender: suggested mail checked, maybe and protected mail (starred, answered, in a conversation the user wrote in or with a reply date, drafts, from someone the user wrote to, received in the last 30 days) unchecked, protected mail grouped by why. Where the host shows cards the user checks the list on one, whose button takes them to Godwit; elsewhere Godwit's window opens with it. The list expires in 24 hours. Tell the user to confirm it in Godwit.", false,
+		`{"type":"object","properties":{` + pickProps + `,"maybe":{"type":"array","items":{"type":"integer","minimum":1}}},"required":["reason"],"additionalProperties":false}`, proposeCleanup}, "cleanup"},
 }
 
 const draftArgs = `{"type":"object","properties":{"draft_id":{"type":"integer","minimum":1}},"required":["draft_id"],"additionalProperties":false}`
@@ -143,6 +155,61 @@ func listFolders(ctx context.Context, c *rpc.Client, args json.RawMessage) (stri
 		fmt.Fprintf(&b, " · %d unread\n", f.Unread)
 	}
 	return orNone(b.String(), "no folders"), nil
+}
+
+func storageUsage(ctx context.Context, c *rpc.Client, args json.RawMessage) (string, error) {
+	var a struct {
+		AccountID int64 `json:"account_id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	var r core.StorageReport
+	if err := c.Call(ctx, "StorageUsage", &r, a.AccountID); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if r.Quota != nil {
+		fmt.Fprintf(&b, "quota · %s of %s used\n", size(r.Quota.Used), size(r.Quota.Limit))
+	}
+	fmt.Fprintf(&b, "stored mail · %d messages · %s · attachments %s · covers all mail %s\n", r.Messages, size(r.Bytes), size(r.AttachmentBytes), yesNo(!r.Analysis.Done.IsZero()))
+	for _, f := range r.Folders {
+		fmt.Fprintf(&b, "folder %d · %q · %d messages · %s · attachments %s\n", f.FolderID, f.Name, f.Messages, size(f.Bytes), size(f.AttachmentBytes))
+	}
+	for _, k := range r.Attachments {
+		fmt.Fprintf(&b, "attachments · %s · %d files in %d messages · %s\n", k.Kind, k.Files, k.Messages, size(k.Bytes))
+	}
+	for i, u := range r.Senders {
+		fmt.Fprintf(&b, "sender %d · %d messages · %s\n", i+1, u.Messages, size(u.Bytes))
+		untrusted(&b, fmt.Sprintf("sender-%d", i+1), "from", strings.TrimSpace(u.Name+" <"+u.Address+">"))
+	}
+	for _, m := range r.Largest {
+		fmt.Fprintf(&b, "large message %d · %s · %d attachments · %s\n", m.ID, size(m.Bytes), m.Attachments, stamp(m.Date))
+		id := fmt.Sprintf("message-%d", m.ID)
+		untrusted(&b, id, "from", m.From)
+		untrusted(&b, id, "subject", m.Subject)
+	}
+	return b.String(), nil
+}
+
+// size is n bytes for a reader: 1.2 GB.
+func size(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	v, unit := float64(n)/1024, 0
+	for v >= 1024 && unit < 3 {
+		v /= 1024
+		unit++
+	}
+	return fmt.Sprintf("%.1f %cB", v, "KMGT"[unit])
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }
 
 func listThreads(ctx context.Context, c *rpc.Client, args json.RawMessage) (string, error) {

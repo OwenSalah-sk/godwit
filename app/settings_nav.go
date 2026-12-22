@@ -20,7 +20,7 @@ var settingsNav = []struct {
 	title string
 	pages []string
 }{
-	{"settings.app", []string{"general", "signatures", "labels", "rules", "shortcuts"}},
+	{"settings.app", []string{"general", "signatures", "labels", "rules", "storage", "shortcuts"}},
 	{"settings.group.ai", []string{"models", "features", "skills", "mcp", "plugins", "clients"}},
 	{"settings.privacy", privacyPages},
 	{"", []string{"labs", "about"}},
@@ -38,6 +38,7 @@ var settingsPages = map[string]struct{ title, icon string }{
 	"signatures":  {"settings.signatures", "quill-pen"},
 	"labels":      {"settings.labels", "tag"},
 	"rules":       {"settings.rules", "filter"},
+	"storage":     {"settings.storage", "pie-chart-2"},
 	"shortcuts":   {"settings.shortcuts", "keyboard"},
 	"models":      {"settings.ai.tab.models", "brain-4"},
 	"features":    {"settings.ai", "sparkles"},
@@ -77,11 +78,13 @@ func pageName(sec string) string {
 
 // settingsParent is the sidebar page that the page sec belongs to: a
 // signature is a page of 签名, 脱敏记录 one of 隐私脱敏, AI 工具能访问的邮件
-// one of 接入 AI 应用.
+// one of 接入 AI 应用, an account's breakdown one of 空间占用.
 func settingsParent(sec string) string {
 	switch {
 	case strings.HasPrefix(sec, "signature:"):
 		return "signatures"
+	case strings.HasPrefix(sec, "storage:"), sec == "cleanup":
+		return "storage"
 	case sec == "masklog":
 		return "masking"
 	case sec == "mcpscope":
@@ -114,13 +117,20 @@ func (p *settingsPage) Breadcrumb() (parent, current string, ok bool) {
 	if sig, ok := p.shownSignature(sec); ok {
 		return pageName("signatures"), sig.Name, true
 	}
+	if acc, ok := p.storage.account(sec); ok {
+		return pageName("storage"), accountAddr(acc), true
+	}
+	if sec == "cleanup" {
+		return pageName("storage"), pageName(sec), true
+	}
 	return "", "", false
 }
 
 // BreadcrumbUp is the breadcrumb's parent, clicked: up from the subpage open.
-// A signature, 脱敏记录 or AI 工具能访问的邮件 is a route of its own, and the
-// history knows no way to its parent (a signature opened from a link, say), so
-// this goes there; the plugin directory and the rule editor close in place.
+// A signature, 脱敏记录, AI 工具能访问的邮件 or an account's breakdown of
+// 空间占用 is a route of its own, and the history knows no way to its parent
+// (a signature opened from a link, say), so this goes there; the plugin
+// directory and the rule editor close in place.
 func (p *settingsPage) BreadcrumbUp() {
 	sec, _ := p.section()
 	switch sec {

@@ -195,3 +195,30 @@ func TestLocalArchiveEmptyLargeTrash(t *testing.T) {
 	trash, _ = folderNamed(t, s, acc.ID, "Trash")
 	require.Zero(t, trash.Total)
 }
+
+// A program empties a local archive's Trash and deletes from it at once, as
+// the user does: there is no server Trash to hold its mail in (ADR 0071).
+func TestLocalArchiveProgramDeletesAtOnce(t *testing.T) {
+	s := newServiceAt(t, t.TempDir())
+	acc, inbox := newArchive(t, s)
+	a := importOne(t, s, acc, inbox, invoice("a"))
+	_, err := s.ImportEML(ctx, acc.ID, inbox.ID, []string{writeEML(t, t.TempDir(), "b.eml", coretest.Msg("c@example.com", "me@example.com", "receipt", "x"))})
+	require.NoError(t, err)
+	hits, err := s.Search(ctx, acc.ID, "receipt", 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	b := hits[0]
+	require.NoError(t, s.Delete(ctx, []int64{a.ID, b.ID}))
+	program := core.WithExternalSource(ctx, core.AuditLocalAPI)
+	require.NoError(t, s.DeleteForever(program, []int64{a.ID}))
+	_, err = s.GetMessage(ctx, a.ID, false)
+	require.Error(t, err, "deleted at once")
+	trash, _ := folderNamed(t, s, acc.ID, "Trash")
+	_, err = s.EmptyFolder(program, trash.ID)
+	require.NoError(t, err)
+	_, err = s.GetMessage(ctx, b.ID, false)
+	require.Error(t, err, "emptied at once")
+	bs, err := s.CleanupBatches(ctx)
+	require.NoError(t, err)
+	require.Empty(t, bs, "nothing held")
+}

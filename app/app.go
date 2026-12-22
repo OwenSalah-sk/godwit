@@ -345,7 +345,10 @@ type App struct {
 
 	dateAsk replyDateAsk // 选日期…'s dialog (deadline.go)
 
-	mcpSend mcpSendState // godwit mcp's send request waiting for the user (mcpsend.go)
+	mcpSend mcpSendState         // godwit mcp's send request waiting for the user (mcpsend.go)
+	cleanup cleanupAsk           // a cleanup list to confirm (cleanup.go)
+	quotas  map[int64]core.Quota // the mailboxes' quotas, by account, for 邮箱快满了 (quota_alert.go)
+	quotaAt time.Time            // when they were last read
 
 	customIcons map[int64]accountImage    // by account id: its uploaded icon (accountImage)
 	typeIcons   map[string]ui.ImageSource // by extension: the file manager's icon (typeIcon)
@@ -591,6 +594,7 @@ func (a *App) load() {
 			}
 		}
 		a.accounts, a.accountsGen, a.unread, a.accountFolders, a.loaded = accs, a.loads.Gen(), unread, folders, true
+		a.readQuotas()
 		if b := a.syncBatch; b != nil { // a removed account no longer holds up or fails the batch
 			for id := range b.pending {
 				if !slices.ContainsFunc(accs, func(acc core.Account) bool { return acc.ID == id }) {

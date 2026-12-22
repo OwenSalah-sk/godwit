@@ -240,7 +240,8 @@ func TestSettings(t *testing.T) {
 			MaskWords:      []string{"Falcon"}, MaskWordsCase: true, MaskWordsWhole: true,
 			MaskRules: []mask.Rule{{Kind: "EMPLOYEE_ID", Regex: `E\d{6}`}}, MaskAllow: []string{"GitHub"}, RecognitionModel: true,
 			ProxyMode: core.ProxyCustom, ProxyURL: "socks5://127.0.0.1:7890", ProxyBypass: []string{"*.corp.example"},
-			ProxyUser: "alice", ProxyPassword: "pr0xy-pass", ProxyPasswordSet: true, MCPHTTP: true, MCPHTTPPort: 47700}
+			ProxyUser: "alice", ProxyPassword: "pr0xy-pass", ProxyPasswordSet: true, MCPHTTP: true, MCPHTTPPort: 47700,
+			AIDelete: core.AIDeleteConfirm, HoldDays: 30}
 		// 识别模型 turns on only with its files here, as a download leaves them
 		models := filepath.Join(env.DataDir, "cache", "guard", guard.Revision)
 		require.NoError(t, os.MkdirAll(models, 0o700))

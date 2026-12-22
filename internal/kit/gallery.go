@@ -168,6 +168,10 @@ func Gallery(g *GalleryState) {
 						Tile(th.Space(s), th.Space(s), ToneTint).Children(func() { ui.Icon(icons.Get("star")).Style(style.Width(theme.IconSm), style.Height(theme.IconSm)) })
 					}
 					ui.Column().Style(style.Width(th.Space(40))).Children(func() { Progress(3, 8, "Progress") })
+					ui.Column().Style(style.Width(th.Space(40))).Children(func() {
+						t := theme.Of()
+						Meter([]MeterPart{{Value: 3, Color: t.Label("blue").Dot}, {Value: 2, Color: t.Label("violet").Dot}, {Value: 1, Color: t.Idle}}, 8, "Meter")
+					})
 				})
 			})
 			section("Choice", func() {

@@ -86,6 +86,10 @@ type Service interface {
 	UndoLastAssist(ctx context.Context, draftID int64) error
 	UpdateSignature(ctx context.Context, id int64, p core.SignaturePatch) (core.Signature, error)
 	CompleteContacts(ctx context.Context, query string, limit int) ([]core.ContactCompletion, error)
+	// Cleanup lists (ADR 0071): the Wit page's card reads one, confirms it and undoes the confirm.
+	GetCleanupList(ctx context.Context, id int64) (core.CleanupList, error)
+	ConfirmCleanup(ctx context.Context, id int64, ids []int64) (core.DeleteReceipt, error)
+	UndoCleanup(ctx context.Context, id int64, ids []int64) (core.UndoReceipt, error)
 }
 
 var _ Service = (*core.Service)(nil)

@@ -1229,6 +1229,68 @@ var Migrations = [][]string{{
 		encrypt INTEGER NOT NULL DEFAULT 0)`,
 	`ALTER TABLE drafts ADD COLUMN openpgp_sign INTEGER`,
 	`ALTER TABLE drafts ADD COLUMN openpgp_encrypt TEXT`,
+}, {
+	// When a storage analysis (ADR 0071) last imported all of an account's
+	// mail, in Unix seconds; 0 never.
+	`ALTER TABLE accounts ADD COLUMN storage_analyzed_at INTEGER NOT NULL DEFAULT 0`,
+}, {
+	// The cleanup record (ADR 0071): what a delete by AI or a program, a
+	// cleanup list the user confirmed, or a Wit triage change did, for
+	// UndoCleanup. A batch outlives its mail by 30 days; an item's message
+	// may be gone, so it carries what the record shows of it.
+	`CREATE TABLE cleanup_batches (
+		id INTEGER PRIMARY KEY,
+		source TEXT NOT NULL,
+		client TEXT NOT NULL DEFAULT '',
+		confirmed INTEGER NOT NULL DEFAULT 0,
+		action TEXT NOT NULL,
+		reason TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		due_at INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE TABLE cleanup_items (
+		batch_id INTEGER NOT NULL REFERENCES cleanup_batches(id) ON DELETE CASCADE,
+		message_id INTEGER NOT NULL,
+		account_id INTEGER NOT NULL,
+		from_addr TEXT NOT NULL DEFAULT '',
+		subject TEXT NOT NULL DEFAULT '',
+		date INTEGER NOT NULL DEFAULT 0,
+		size INTEGER NOT NULL DEFAULT 0,
+		folder_id INTEGER NOT NULL DEFAULT 0,
+		flags TEXT NOT NULL DEFAULT '',
+		after_folder_id INTEGER NOT NULL DEFAULT 0,
+		after_flags TEXT NOT NULL DEFAULT '',
+		undone INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (batch_id, message_id)
+	)`,
+	`CREATE INDEX cleanup_items_message ON cleanup_items(message_id)`,
+	// Cleanup lists AI proposed for the user to confirm; picked is the ids
+	// the MCP card checked (JSON), NULL for as suggested.
+	`CREATE TABLE cleanup_lists (
+		id INTEGER PRIMARY KEY,
+		source TEXT NOT NULL,
+		client TEXT NOT NULL DEFAULT '',
+		reason TEXT NOT NULL DEFAULT '',
+		created_at INTEGER NOT NULL,
+		batch_id INTEGER NOT NULL DEFAULT 0,
+		picked TEXT
+	)`,
+	`CREATE TABLE cleanup_list_items (
+		list_id INTEGER NOT NULL REFERENCES cleanup_lists(id) ON DELETE CASCADE,
+		message_id INTEGER NOT NULL,
+		suggested INTEGER NOT NULL,
+		protected TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (list_id, message_id)
+	)`,
+}, {
+	// A local archive's mail held to be deleted (ADR 0071) waits as a purge
+	// of role local, which hides it; no worker claims it, core deletes it at
+	// its due_at. Every other op there is still dropped (ADR 0036).
+	`DROP TRIGGER ops_local_archive`,
+	`CREATE TRIGGER ops_local_archive BEFORE INSERT ON ops
+		WHEN (SELECT kind FROM accounts WHERE id = NEW.account_id) = 'local_archive'
+			AND NOT (NEW.kind = 'purge' AND json_extract(NEW.payload, '$.role') = 'local')
+		BEGIN SELECT RAISE(IGNORE); END`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

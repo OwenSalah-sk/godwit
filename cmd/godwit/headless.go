@@ -422,6 +422,7 @@ func startHeadlessServer(ctx context.Context, dataDir string, stderr io.Writer, 
 		Logf:       logWarn,
 		Gather:     runtime.GOOS == "windows",
 	})
+	cleanups := app.NewCleanupNotifier(svc, sink, clock, func() string { return lang }, logWarn)
 	ch, unsub := svc.Subscribe()
 	if tray != nil {
 		post(tray.Start)
@@ -437,6 +438,7 @@ func startHeadlessServer(ctx context.Context, dataDir string, stderr io.Writer, 
 				go mcpHTTP.follow(ctx, svc) // it may wait for a moved listener's requests
 			}
 			notifier.HandleEvent(ev)
+			cleanups.HandleEvent(ev)
 			if tray != nil {
 				tray.HandleEvent(ev)
 			}

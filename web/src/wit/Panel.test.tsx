@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "@/components/toast";
 import type { Approval, MailHit, WitEvent, WitHistory, WitInfo } from "@/mygo";
 import { makeT } from "@/shared/i18n";
+import type { CleanupApi } from "./CleanupCard";
 import { legacy as hist } from "./fixtures";
 import { editableText, elapsed, formRound, Panel, type PanelReview, thoughtTitle } from "./Panel";
 import type { SkillChoice } from "./Skills";
@@ -74,6 +75,7 @@ async function setup(
     skills?(): Promise<SkillChoice[]>;
     onNew?(): void;
     effort?: { value: string; pick(value: string): void };
+    cleanup?: CleanupApi;
   } = {},
 ) {
   let listener: ((e: WitEvent) => void) | undefined;
@@ -112,6 +114,7 @@ async function setup(
       skills={o.skills}
       onNew={o.onNew}
       effort={o.effort}
+      cleanup={o.cleanup}
       layout={o.page ? "page" : "panel"}
       transport={tr}
       t={t}
@@ -1501,6 +1504,66 @@ describe("Panel", () => {
     const answer = screen.getByText("Done.").closest("[data-role=assistant]") as HTMLElement;
     expect(within(answer).getAllByRole("button", { name: "已完成" })).toHaveLength(2);
     expect(answer.textContent).toMatch(/已完成.*已允许 · 创建草稿.*已完成.*Done\./);
+  });
+
+  it("a cleanup list a tool returned is its card, never folded into the work", async () => {
+    const user = userEvent.setup();
+    const cleanup: CleanupApi = {
+      load: vi.fn().mockResolvedValue({
+        id: 12,
+        source: "wit",
+        reason: "旧通知",
+        messages: 1,
+        bytes: 2048,
+        state: "open",
+        groups: [
+          {
+            kind: "suggested",
+            sender: "news@shop.example",
+            name: "Shop",
+            protected: "",
+            messages: 1,
+            bytes: 2048,
+            items: [{ id: 5, bytes: 2048, checked: true }],
+          },
+        ],
+      }),
+      confirm: vi.fn(),
+      undo: vi.fn(),
+    };
+    const { emit } = await setup({ page: true, cleanup });
+    await user.type(input("向 Wit 提问"), "clean{Enter}");
+    emit({ kind: "tool_call", call: { id: "s1", name: "search_mail", args: "{}" } });
+    emit({
+      kind: "tool_result",
+      result: { callId: "s1", name: "search_mail", output: "1", error: "" },
+    });
+    emit({ kind: "tool_call", call: { id: "g1", name: "get_message", args: "{}" } });
+    emit({
+      kind: "tool_result",
+      result: { callId: "g1", name: "get_message", output: "1", error: "" },
+    });
+    emit({ kind: "tool_call", call: { id: "p1", name: "propose_cleanup", args: "{}" } });
+    emit({
+      kind: "tool_result",
+      result: {
+        callId: "p1",
+        name: "propose_cleanup",
+        output: JSON.stringify({ cleanup_list: { list_id: 12, messages: 1 }, note: "n" }),
+        error: "",
+      },
+    });
+    emit({ kind: "text", text: "请确认。" });
+    emit({ kind: "done" });
+    expect(await screen.findByRole("checkbox", { name: "Shop" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(cleanup.load).toHaveBeenCalledWith(12);
+    // the steps before it fold; the card stays out of the fold
+    const work = screen.getByRole("button", { name: "已完成" });
+    expect(work).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "删除 1 封邮件" })).toBeInTheDocument();
   });
 
   it("its work stays open while it runs and folds once it is done", async () => {

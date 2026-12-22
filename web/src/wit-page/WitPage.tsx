@@ -216,6 +216,10 @@ function Conversation({
   t: T;
 }) {
   const fail = (e: unknown) => toast.error(witError(message(e), t));
+  const rethrow = (e: unknown): never => {
+    fail(e);
+    throw e;
+  };
   const [ref, setRef] = useState(view.history.model);
   const [effort, setEffort] = useState(view.history.effort);
   const onDecide: Decide = async (a, accept, all, editedArgs) => {
@@ -283,6 +287,11 @@ function Conversation({
           throw e;
         })
       }
+      cleanup={{
+        load: (id) => api.cleanupList(id).catch(rethrow),
+        confirm: (id, ids) => api.confirmCleanup(id, ids).catch(rethrow),
+        undo: (batch) => api.undoCleanup(batch).catch(rethrow),
+      }}
       onEditRule={(a) =>
         decide(a.run, () => api.editRule(a.id)).catch((e) => {
           fail(e);

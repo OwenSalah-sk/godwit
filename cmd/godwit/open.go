@@ -12,7 +12,8 @@ import (
 // interface process for TARGET, which hands it to the running interface and
 // exits, or becomes the interface when none runs (and starts the backend).
 // TARGET is what app.ValidOpenTarget takes: draft:<id>, message:<id>,
-// compose, window, account:<id>, or a mailto: or godwit: link.
+// compose, window, account:<id>, cleanup:<id> (a cleanup list to confirm),
+// or a mailto: or godwit: link.
 //
 // Only Godwit's default data directory has a single interface: on another
 // (--data-dir) each `godwit open` starts an interface of its own.

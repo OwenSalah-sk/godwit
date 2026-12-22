@@ -40,7 +40,7 @@ func TestWitUnsupportedAction(t *testing.T) {
 		require.Equal(t, want, evs[len(evs)-1].Kind, "%+v", evs[len(evs)-1].Err)
 		return evs
 	}
-	run("interrupted") // waits for the user's approval
+	run("done", testllm.Turn{Text: []string{"ok"}}) // moved at once (ADR 0071)
 	before := e.srv.Requests()[0].Tools
 
 	_, err := e.s.db.Execute(bg, "UPDATE accounts SET features = ? WHERE id = 1", encodeFeatures(backend.Description{Identity: backend.IdentityLocation,

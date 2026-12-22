@@ -40,12 +40,12 @@ func IsOpenURL(link string) bool {
 
 // ValidOpenTarget reports whether what is something `godwit --open` (Open)
 // opens: the main window, a new compose window, a draft, a message, an
-// account's inbox, or a link IsOpenURL takes.
+// account's inbox, a cleanup list to confirm, or a link IsOpenURL takes.
 func ValidOpenTarget(what string) bool {
 	if what == OpenWindow || what == OpenCompose || IsOpenURL(what) {
 		return true
 	}
-	for _, prefix := range []string{core.OpenDraftPrefix, core.OpenMessagePrefix, "account:"} {
+	for _, prefix := range []string{core.OpenDraftPrefix, core.OpenMessagePrefix, core.OpenCleanupPrefix, "account:"} {
 		if _, ok := core.ParseOpenTarget(what, prefix); ok {
 			return true
 		}

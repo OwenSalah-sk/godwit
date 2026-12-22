@@ -173,6 +173,14 @@ func (cl *Client) CheckModelService(ctx context.Context, id int64, in core.Model
 	return call[core.ServiceCheck](cl, ctx, "CheckModelService", id, in)
 }
 
+func (cl *Client) CleanupBatches(ctx context.Context) ([]core.CleanupBatch, error) {
+	return call[[]core.CleanupBatch](cl, ctx, "CleanupBatches")
+}
+
+func (cl *Client) CleanupRecord(ctx context.Context, id int64) (core.CleanupBatch, error) {
+	return call[core.CleanupBatch](cl, ctx, "CleanupRecord", id)
+}
+
 func (cl *Client) ClearAttachmentCache(ctx context.Context, accountID int64) error {
 	return callErr(cl, ctx, "ClearAttachmentCache", accountID)
 }
@@ -191,6 +199,10 @@ func (cl *Client) CompactConversation(ctx context.Context, id int64) error {
 
 func (cl *Client) CompleteContacts(ctx context.Context, query string, limit int) ([]core.ContactCompletion, error) {
 	return call[[]core.ContactCompletion](cl, ctx, "CompleteContacts", query, limit)
+}
+
+func (cl *Client) ConfirmCleanup(ctx context.Context, id int64, ids []int64) (core.DeleteReceipt, error) {
+	return call[core.DeleteReceipt](cl, ctx, "ConfirmCleanup", id, ids)
 }
 
 func (cl *Client) ConfirmSummaryService(ctx context.Context) error {
@@ -321,6 +333,10 @@ func (cl *Client) FailQuestion(ctx context.Context, conv int64, question string,
 	return callErr(cl, ctx, "FailQuestion", conv, question, quoted, reason)
 }
 
+func (cl *Client) FinalizeDelete(ctx context.Context, id int64) error {
+	return callErr(cl, ctx, "FinalizeDelete", id)
+}
+
 func (cl *Client) Find(ctx context.Context, q core.FindQuery) (core.FindResult, error) {
 	return call[core.FindResult](cl, ctx, "Find", q)
 }
@@ -339,6 +355,10 @@ func (cl *Client) FlushServerDraft(ctx context.Context, draftID int64) error {
 
 func (cl *Client) ForgetImageFailure(urls []string) {
 	callVoid(cl, context.Background(), "ForgetImageFailure", urls)
+}
+
+func (cl *Client) GetCleanupList(ctx context.Context, id int64) (core.CleanupList, error) {
+	return call[core.CleanupList](cl, ctx, "GetCleanupList", id)
 }
 
 func (cl *Client) GetConversation(ctx context.Context, id int64) (core.Conversation, error) {
@@ -667,6 +687,10 @@ func (cl *Client) Purges(ctx context.Context, accountID int64) (map[string]core.
 
 func (cl *Client) QuickReplies(ctx context.Context, messageID int64) ([]core.QuickReply, error) {
 	return call[[]core.QuickReply](cl, ctx, "QuickReplies", messageID)
+}
+
+func (cl *Client) Quotas(ctx context.Context) (map[int64]core.Quota, error) {
+	return call[map[int64]core.Quota](cl, ctx, "Quotas")
 }
 
 func (cl *Client) RawMessageFile(ctx context.Context, messageID int64) (string, error) {
@@ -1033,12 +1057,24 @@ func (cl *Client) StarredCounts(ctx context.Context) (map[int64]int, int, error)
 	return call2[map[int64]int, int](cl, ctx, "StarredCounts")
 }
 
+func (cl *Client) StartStorageAnalysis(ctx context.Context, accountID int64) error {
+	return callErr(cl, ctx, "StartStorageAnalysis", accountID)
+}
+
 func (cl *Client) StopRescan(ctx context.Context) error {
 	return callErr(cl, ctx, "StopRescan")
 }
 
 func (cl *Client) StopSecurityRescan(ctx context.Context) error {
 	return callErr(cl, ctx, "StopSecurityRescan")
+}
+
+func (cl *Client) StopStorageAnalysis(ctx context.Context, accountID int64) error {
+	return callErr(cl, ctx, "StopStorageAnalysis", accountID)
+}
+
+func (cl *Client) StorageUsage(ctx context.Context, accountID int64) (core.StorageReport, error) {
+	return call[core.StorageReport](cl, ctx, "StorageUsage", accountID)
 }
 
 func (cl *Client) StoredHTML(ctx context.Context, id int64) (string, error) {
@@ -1127,6 +1163,10 @@ func (cl *Client) UndoArchive(ctx context.Context, a core.SenderArchive) error {
 
 func (cl *Client) UndoArchiveThreads(ctx context.Context, u core.ArchiveUndo) error {
 	return callErr(cl, ctx, "UndoArchiveThreads", u)
+}
+
+func (cl *Client) UndoCleanup(ctx context.Context, id int64, ids []int64) (core.UndoReceipt, error) {
+	return call[core.UndoReceipt](cl, ctx, "UndoCleanup", id, ids)
 }
 
 func (cl *Client) UndoLastAssist(ctx context.Context, draftID int64) error {

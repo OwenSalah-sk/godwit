@@ -257,6 +257,7 @@ type Service struct {
 	labelQuiet        quietSince                 // its last look found no work (pollWait)
 	summaryWake       chan struct{}              // wakes 收到就总结's summarizer
 	securityMu        sync.Mutex                 // scan admission and progress scope
+	storage           storageState               // storage analyses running and quotas read (ADR 0071)
 	securityRunning   bool
 	securitySyncs     int
 	securitySince     int64
@@ -280,8 +281,12 @@ type Service struct {
 	registryMu        sync.Mutex         // registry cache writes; registryErr
 	registryErr       string             // why the last registry refresh failed; "" it did not
 
-	serverDraftMu    sync.Mutex // server_drafts decisions: a sync's server drafts step, a take-over; before editMu
-	serverDraftFlush sync.Map   // draft IDs (int64) to store at the next round, without waiting ServerDraftIdle
+	serverDraftMu    sync.Mutex  // server_drafts decisions: a sync's server drafts step, a take-over; before editMu
+	deleteMu         sync.Mutex  // DeleteMail from its pick to its hold, and ConfirmCleanup: concurrent deletes neither hold the same mail twice nor pass the cap together; before editMu
+	localHoldMu      sync.Mutex  // guards localHoldAt and localHoldStop
+	localHoldAt      time.Time   // when the armed sweepLocalHolds runs
+	localHoldStop    func() bool // stops it
+	serverDraftFlush sync.Map    // draft IDs (int64) to store at the next round, without waiting ServerDraftIdle
 
 	catalog     atomic.Pointer[ai.ModelCatalog] // models.dev's (modelcatalog.go); nil knows none
 	catalogTry  atomic.Int64                    // when a fetch last started, Unix nanoseconds
@@ -522,6 +527,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 			s.startWorker(a.ID)
 		}
 	}
+	go s.sweepLocalHolds() // holds that ended while Godwit was closed (ADR 0071)
 	perftrace.Mark("core.start_workers")
 	s.startAddressBookSync()
 	perftrace.Mark("core.address_books")
@@ -545,6 +551,11 @@ func (s *Service) Close() error {
 		s.callsMu.Unlock()
 		s.stopCalls(func(int64) bool { return true })
 		s.stopPlugins()
+		s.localHoldMu.Lock()
+		if s.localHoldStop != nil {
+			s.localHoldStop()
+		}
+		s.localHoldMu.Unlock()
 		s.stopMCP()    // after stopCalls: nothing connects any more
 		s.endStreams() // every run, resumes included, has published its end
 		s.closeOAuth()
@@ -1024,6 +1035,9 @@ func (s *Service) syncAccount(ctx context.Context, accountID int64, explicit boo
 		return err
 	}
 	defer release()
+	if s.quotaStale(accountID) { // on this session: no sign-in of its own
+		s.readQuota(ctx, accountID, recv)
+	}
 	// Purge and archive undo deadlines wake the worker again.
 	defer s.wakeForOps(ctx, accountID, s.clk().Now())
 	// Queued first, so this round's push expunges and its fetch drops the rows.

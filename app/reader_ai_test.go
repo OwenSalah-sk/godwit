@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -150,7 +151,12 @@ func TestSummaryStreams(t *testing.T) {
 // body under it.
 func TestSummaryChunkKeepsTheHead(t *testing.T) {
 	h, acc, llm := aiHarness(t, true, noQuick)
-	llm.Script(coretest.Turn{Text: []string{"- 第一点要点\n", "- 第二点要点\n", "- 第三点要点\n"}})
+	points := []string{"第一点要点", "第二点要点", "第三点要点", "第四点要点", "第五点要点", "第六点要点"}
+	var chunks []string
+	for _, p := range points {
+		chunks = append(chunks, "- "+p+"\n")
+	}
+	llm.Script(coretest.Turn{Text: chunks})
 	r := h.app.mail.reader
 	step := make(chan struct{})
 	real := r.runSkill
@@ -185,30 +191,36 @@ func TestSummaryChunkKeepsTheHead(t *testing.T) {
 	// The thread is read apart from the frame: its summary starts as its body paints.
 	h.until("the summary started", func() bool { st := r.ai[m.ID]; return st != nil && st.summary != nil })
 	next()
-	h.see("第一点要点")
-	for range 5 {
-		h.tt.Frame()
-	}
-	made := h.tt.Stats().Made
-	next()
-	// The chunk's own post only: drain's Bump after a queue is a test's.
-	for deadline := time.Now().Add(10 * time.Second); !h.tt.HasText("第二点要点"); {
-		if time.Now().After(deadline) {
-			t.Fatalf("the second chunk never showed: %q", h.tt.Texts())
+	h.see(points[0])
+	// Another post (the model's status, a loaded list) may land with a chunk and
+	// make nodes of its own, so the chunk that made the fewest counts.
+	fewest := math.MaxInt
+	for _, p := range points[1:] {
+		for range 5 {
+			h.tt.Frame()
 		}
-		h.mu.Lock()
-		q := h.queue
-		h.queue = nil
-		h.mu.Unlock()
-		for _, f := range q {
-			f()
+		made := h.tt.Stats().Made
+		next()
+		// The chunk's own post only: drain's Bump after a queue is a test's.
+		for deadline := time.Now().Add(10 * time.Second); !h.tt.HasText(p); {
+			if time.Now().After(deadline) {
+				t.Fatalf("the chunk %q never showed: %q", p, h.tt.Texts())
+			}
+			h.mu.Lock()
+			q := h.queue
+			h.queue = nil
+			h.mu.Unlock()
+			for _, f := range q {
+				f()
+			}
+			h.tt.Frame()
 		}
-		h.tt.Frame()
+		fewest = min(fewest, int(h.tt.Stats().Made-made))
 	}
 	// The block being written is made anew with its cursor (streamCursor), a
 	// few dozen nodes; the head made anew is hundreds.
-	if n := h.tt.Stats().Made - made; n > 150 {
-		t.Fatalf("a chunk made %d nodes: the message's head was made anew", n)
+	if fewest > 150 {
+		t.Fatalf("every chunk made %d nodes or more: the message's head was made anew", fewest)
 	}
 }
 

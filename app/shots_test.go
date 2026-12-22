@@ -1374,6 +1374,46 @@ func TestShots(t *testing.T) {
 		s.tt.Advance(2 * theme.MotionBase)
 		shot(s.harness, "ToastsExpanded")
 	})
+	t.Run("Cleanup", func(t *testing.T) { // ADR 0071 (section 1002:10533)
+		h, acc := withCleanupMail(t)
+		h.resize(1440, 900)
+		if _, err := h.env.Svc.DeleteMail(mcpCtx, core.DeleteRequest{Filter: &core.MailFilter{AccountID: acc.ID, From: "deals.example"}, Reason: "清理两年前的订阅邮件和大附件"}); err != nil {
+			t.Fatal(err)
+		}
+		h.openSettings("storage")
+		h.see("待删除期")
+		shot(h, "SettingsStorageCleanup") // 1002:10534
+		h.openSettings(storageRoute(acc.ID))
+		h.see("邮箱用量")
+		shot(h, "SettingsStorageAccountHeld") // 1012:9883
+		h.openSettings("cleanup")
+		h.click("AI 工具 · 通过 MCP · 待删除")
+		h.see("撤销全部")
+		shot(h, "SettingsCleanupRecord") // 1002:11175
+		h.click("立即释放…")
+		h.see("立即释放")
+		shot(h, "SettingsCleanupRelease")
+		h.click("取消")
+		h.click("选择邮件撤销…")
+		h.see("Deal 0")
+		shot(h, "SettingsCleanupUndoSome")
+		h.click("取消")
+		h.navigate(Route{Page: PageMail})
+		h.app.quotas = map[int64]core.Quota{acc.ID: {Used: 14_500_000_000, Limit: 15_000_000_000}}
+		live.Bump()
+		h.see("邮箱快满了")
+		shot(h, "MailQuotaFull") // 1025:70224
+		target := core.OpenTarget(core.OpenCleanupPrefix, propose(t, h, acc).ID)
+		h.app.NotificationClicked(target)
+		h.see("删除这些邮件？")
+		shot(h, "CleanupConfirm") // 1021:9148
+		h.click("删除 3 封邮件")
+		h.until("the toast", func() bool { return !h.app.cleanup.open && h.tt.HasText("撤销") })
+		shot(h, "CleanupToast")
+		h.app.NotificationClicked(target)
+		h.see("这张清理清单已经确认过了。")
+		shot(h, "CleanupConfirmed")
+	})
 	t.Run("SettingsAccountDialogs", func(t *testing.T) {
 		s := shotMail(t, noAuto)
 		s.openSettings(accountRoute(s.you.ID))

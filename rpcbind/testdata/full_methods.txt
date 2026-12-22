@@ -43,6 +43,8 @@ CancelRun
 CheckAccount
 CheckAddressBook
 CheckModelService
+CleanupBatches
+CleanupRecord
 ClearAttachmentCache
 ClearImageCache
 ClearMaskingLog
@@ -63,6 +65,7 @@ DeleteDraftIfEmpty
 DeleteForever
 DeleteLabel
 DeleteLocalFolder
+DeleteMail
 DeleteRule
 DeleteSignature
 DeleteView
@@ -80,6 +83,7 @@ FindMessagesByMessageID
 FirstTimeRecipients
 GetAppleRelayForward
 GetAttachment
+GetCleanupList
 GetConversation
 GetDraft
 GetMessage
@@ -143,6 +147,7 @@ MoveToRole
 NewConversation
 NewDraft
 NewMailtoDraft
+OpenCleanup
 OpenDraft
 OpenMessage
 OpenPGPKeys
@@ -163,6 +168,7 @@ PreviewAccountImport
 PreviewMasking
 PreviewRule
 PreviewView
+ProposeCleanup
 ProposedRuleSaved
 Purges
 QuickReplies
@@ -261,8 +267,11 @@ SimpleLogin
 SimpleLoginAliasOptions
 SimpleLoginMailboxes
 StarredCounts
+StartStorageAnalysis
 StopRescan
 StopSecurityRescan
+StopStorageAnalysis
+StorageUsage
 StoredHTML
 Subscribe
 SubscribeConversation
@@ -282,6 +291,7 @@ TrustedImageSenders
 UnblockSender
 UndoArchive
 UndoArchiveThreads
+UndoCleanup
 UndoLastAssist
 UndoPurge
 UndoRuleRun
