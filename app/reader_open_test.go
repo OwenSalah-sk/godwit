@@ -347,6 +347,7 @@ func TestReaderPrefetchBumpsForNothing(t *testing.T) {
 		return len(h.app.writes.keys) == 0 && len(h.app.writes.chains) == 0
 	})
 	h.settle()
+	h.advance(NotifyWait) // the delivered mail's notification, whose timer Bumps
 	h.until("the open's writes and loads idle", func() bool {
 		if h.app.refreshStop != nil || h.app.countsTimer != nil {
 			h.advance(refreshEvery)

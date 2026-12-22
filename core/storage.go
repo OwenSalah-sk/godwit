@@ -121,6 +121,13 @@ func (s *Service) StorageUsage(ctx context.Context, accountID int64) (StorageRep
 		return StorageReport{}, err
 	}
 	defer end()
+	r := StorageReport{AccountID: accountID}
+	// Before Done is read: an analysis ending meanwhile is still running here, never neither running nor done.
+	s.storage.mu.Lock()
+	if run := s.storage.runs[accountID]; run != nil {
+		r.Analysis.Running, r.Analysis.Folder, r.Analysis.Loaded = true, run.folder, run.loaded
+	}
+	s.storage.mu.Unlock()
 	sc := s.accessScope(ctx)
 	rows, err := s.db.Query(ctx, "SELECT "+sc.in("id")+", storage_analyzed_at FROM accounts WHERE id = ? AND "+sc.accounts("id"), accountID)
 	if err != nil {
@@ -129,7 +136,6 @@ func (s *Service) StorageUsage(ctx context.Context, accountID int64) (StorageRep
 	if len(rows.Values) == 0 {
 		return StorageReport{}, fmt.Errorf("account %d: %w", accountID, ErrAccountNotFound)
 	}
-	r := StorageReport{AccountID: accountID}
 	if t := store.Int(rows.Values[0][1]); t > 0 {
 		r.Analysis.Done = time.Unix(t, 0)
 	}
@@ -226,11 +232,6 @@ func (s *Service) StorageUsage(ctx context.Context, accountID int64) (StorageRep
 	if sc == nil || whole {
 		r.Quota = s.storageQuota(ctx, accountID)
 	}
-	s.storage.mu.Lock()
-	if run := s.storage.runs[accountID]; run != nil {
-		r.Analysis.Running, r.Analysis.Folder, r.Analysis.Loaded = true, run.folder, run.loaded
-	}
-	s.storage.mu.Unlock()
 	return r, nil
 }
 

@@ -89,6 +89,27 @@ func TestStorageAnalysis(t *testing.T) {
 	assert.Equal(t, 5, r.Messages)
 }
 
+// A report read as the analysis ends shows it running or done, never
+// neither: the page stops reading its progress at a report that is not running.
+func TestStorageAnalysisNeverNeither(t *testing.T) {
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", msg("a@x"))
+	e.sync(t)
+	for range 20 {
+		_, err := e.s.db.Execute(bg, "UPDATE accounts SET storage_analyzed_at = 0 WHERE id = ?", e.acc.ID)
+		require.NoError(t, err)
+		require.NoError(t, e.s.StartStorageAnalysis(bg, e.acc.ID))
+		for {
+			r, err := e.s.StorageUsage(bg, e.acc.ID)
+			require.NoError(t, err)
+			require.True(t, r.Analysis.Running || !r.Analysis.Done.IsZero())
+			if !r.Analysis.Running {
+				break
+			}
+		}
+	}
+}
+
 // Wit's storage_usage reads mail: the run counts as having read mail, the
 // senders are untrusted text, and the largest mail is cited for get_message.
 func TestWitStorageUsage(t *testing.T) {
