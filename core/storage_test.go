@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -66,6 +67,34 @@ func TestStorageUsageNoQuota(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, r.Quota)
 	assert.Equal(t, 1, r.Messages)
+}
+
+// A limit no mailbox has is how some servers say there is none: Google
+// Workspace sends 7 EiB (#1207). A large but real one stays.
+func TestStorageUsageUnlimitedQuota(t *testing.T) {
+	const tib = 1 << 30 // in KiB, as QUOTA counts
+	for name, c := range map[string]struct {
+		limitKiB int64
+		want     *Quota
+	}{
+		"Google Workspace": {7_881_299_347_898_368, nil},
+		"int64 max":        {math.MaxInt64, nil},
+		"1 PiB":            {1024 * tib, nil},
+		"100 TiB":          {100 * tib, &Quota{Used: 1024, Limit: 100 * tib * 1024}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newSyncEnv(t, testmail.WithQuota(1, c.limitKiB))
+			e.put(t, "INBOX", msg("a@x"))
+			e.sync(t)
+			r, err := e.s.StorageUsage(bg, e.acc.ID)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, r.Quota)
+			qs, err := e.s.Quotas(bg)
+			require.NoError(t, err)
+			_, listed := qs[e.acc.ID]
+			assert.Equal(t, c.want != nil, listed, "what 邮箱快满了 reads")
+		})
+	}
 }
 
 // The analysis imports what the sync range left out, then records when it finished.
