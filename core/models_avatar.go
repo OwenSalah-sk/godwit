@@ -45,7 +45,7 @@ func modelServiceHost(m ModelService) string {
 	case ProviderTypeSafe:
 		return "typesafe.ai"
 	}
-	if m.Provider == ProviderAntigravity || ModelProviderLogin(m.Provider) == "oauth" {
+	if ModelProviderLogin(m.Provider) == "oauth" {
 		return ""
 	}
 	u, err := url.Parse(m.BaseURL)

@@ -18,7 +18,7 @@ import (
 // piAPI is the pi-ai API that speaks m's protocol, "" for a kind it does not know.
 func piAPI(m ResolvedModel) string {
 	switch m.Kind {
-	case KindOpenAI, KindAntigravity:
+	case KindOpenAI:
 		return "openai-completions"
 	case KindAnthropic:
 		return "anthropic-messages"
@@ -50,11 +50,6 @@ func (r *runner) runPi(req Request) Result {
 	r.ctx = ctx
 	r.mu.Unlock()
 
-	// Keep pi's masking, history and approval loop. The CLI transport receives
-	// only the masked chat request and never opens an HTTP connection.
-	if req.Model.Kind == KindAntigravity {
-		req.Model.Client = &http.Client{Transport: antigravityTransport{}}
-	}
 	preq := pi.Request{API: piAPI(req.Model), BaseURL: req.Model.BaseURL, Model: req.Model.Model, APIKey: req.Model.APIKey,
 		System: req.System, Prompt: req.Prompt, Effort: req.Effort, Session: req.Session}
 	if req.Model.Kind == KindAnthropic { // max_tokens is required: Genkit's default, raised by the thinking budget

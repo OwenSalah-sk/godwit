@@ -342,7 +342,7 @@ func (p *settingsPage) Content() {
 		}, func(key) { p.content(th) })
 	})
 	p.dialogView()
-	live.Show(func() bool { sec, _ := p.section(); return sec == "models" }, p.models.dialog)
+	live.Show(func() bool { sec, _ := p.section(); return sec == "models" }, func() { p.models.dialog(p.ext) })
 	v := p.addressBooks
 	// Made as it opens, and anew as its check starts or fails; closed, forgotten.
 	ui.Watch(live.F(func() bool { return v.open }), func(on, was bool) {

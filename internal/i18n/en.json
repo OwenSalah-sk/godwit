@@ -2465,8 +2465,9 @@
     }
   },
   "settings_models_testing": "Testing…",
-  "settings_models_antigravity_help": "Install Antigravity CLI, run agy login in a terminal, then refresh the model list. The CLI may save conversations locally.",
-  "settings_models_tile_antigravity": "Google AI · agy CLI",
+  "settings_models_antigravity_accept": "I understand the risks and want to continue",
+  "settings_models_antigravity_help": "Using a third-party plugin may violate Antigravity’s terms and lead to account suspension. Google stores mail sent to the model and people may review it. We recommend a Gemini API key instead. macOS only. Signing in automatically downloads about 100 MB from dl.google.com.",
+  "settings_models_tile_antigravity": "Google AI · macOS",
   "settings_models_tile_chatgpt": "Your ChatGPT plan",
   "settings_models_tile_grok": "Your SuperGrok or X Premium plan",
   "settings_models_threshold": "Decision threshold",

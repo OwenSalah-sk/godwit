@@ -45,8 +45,8 @@ var (
 )
 
 // ModelService is a model service and its two capabilities. Kind is the
-// generate format: ai.KindOpenAI (chat), ai.KindResponses, ai.KindAnthropic
-// (messages) or ai.KindAntigravity (CLI); "" turns generate off. JudgeFormat is ai.FormatDecisions or
+// generate format: ai.KindOpenAI (chat), ai.KindResponses or ai.KindAnthropic
+// (messages); "" turns generate off. JudgeFormat is ai.FormatDecisions or
 // ai.FormatSystemOne; "" turns judge off. BaseURL is one base for both,
 // normalized the same for every format.
 type ModelService struct {
@@ -73,23 +73,21 @@ type ModelService struct {
 
 // Providers: which formats a service offers (the add dialog's tiles).
 const (
-	ProviderOpenAI      = "openai"
-	ProviderAnthropic   = "anthropic"
-	ProviderTypeSafe    = "typesafe"
-	ProviderOther       = "other"
-	ProviderChatGPT     = "chatgpt"
-	ProviderGrok        = "grok"
-	ProviderAntigravity = "antigravity"
+	ProviderOpenAI    = "openai"
+	ProviderAnthropic = "anthropic"
+	ProviderTypeSafe  = "typesafe"
+	ProviderOther     = "other"
+	ProviderChatGPT   = "chatgpt"
+	ProviderGrok      = "grok"
 )
 
 var providerFormats = map[string]struct{ gen, judge []string }{
-	ProviderOpenAI:      {[]string{ai.KindResponses, ai.KindOpenAI}, []string{string(ai.FormatDecisions)}},
-	ProviderAnthropic:   {[]string{ai.KindAnthropic}, nil},
-	ProviderTypeSafe:    {nil, []string{string(ai.FormatSystemOne)}},
-	ProviderOther:       {[]string{ai.KindOpenAI, ai.KindResponses, ai.KindAnthropic}, []string{string(ai.FormatDecisions), string(ai.FormatSystemOne)}},
-	ProviderChatGPT:     {[]string{ai.KindResponses}, nil},
-	ProviderAntigravity: {[]string{ai.KindAntigravity}, nil},
-	ProviderGrok:        {[]string{ai.KindResponses}, nil},
+	ProviderOpenAI:    {[]string{ai.KindResponses, ai.KindOpenAI}, []string{string(ai.FormatDecisions)}},
+	ProviderAnthropic: {[]string{ai.KindAnthropic}, nil},
+	ProviderTypeSafe:  {nil, []string{string(ai.FormatSystemOne)}},
+	ProviderOther:     {[]string{ai.KindOpenAI, ai.KindResponses, ai.KindAnthropic}, []string{string(ai.FormatDecisions), string(ai.FormatSystemOne)}},
+	ProviderChatGPT:   {[]string{ai.KindResponses}, nil},
+	ProviderGrok:      {[]string{ai.KindResponses}, nil},
 }
 
 // ProviderFormats are the generate kinds and judge formats provider p offers, in the dialog's order.
@@ -253,12 +251,6 @@ func (s *Service) prepare(ctx context.Context, id int64, in *ModelServiceInput) 
 	}
 	if in.Provider == "" && old.Provider != "" {
 		in.Provider = old.Provider
-	}
-	if in.Provider == ProviderAntigravity {
-		if in.APIKey != "" || in.OAuthFlowID != "" || in.KeyAction == KeyReplace {
-			return "", "", old, errors.New("Antigravity uses the CLI login")
-		}
-		in.BaseURL = ModelProviderURL(in.Provider)
 	}
 	if ModelProviderLogin(in.Provider) == "oauth" {
 		in.BaseURL = ModelProviderURL(in.Provider)

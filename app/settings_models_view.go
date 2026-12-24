@@ -249,7 +249,7 @@ func usageRow(label, desc string, l *line, control func()) {
 }
 
 // Keep the panel outside the page rebuilds: mounting it again replays its entrance.
-func (m *modelsView) dialog() {
+func (m *modelsView) dialog(ext *extView) {
 	live.Prepare(func() { // as the fields are typed too
 		if f := m.form; f != nil {
 			if !m.open { // Escape or a click outside
@@ -282,7 +282,7 @@ func (m *modelsView) dialog() {
 		kit.Dialog(live.Sig(&m.open), h.title, opts, func() {
 			live.Page(func() {
 				if m.form != nil {
-					m.formView(m.form)
+					m.formView(m.form, ext)
 				}
 			})
 		}, func() {
@@ -293,9 +293,26 @@ func (m *modelsView) dialog() {
 			})
 		})
 	})
+	live.Page(func() {
+		if f := m.form; f != nil && f.setup != nil {
+			if ext.detail == antigravityPlugin {
+				ext.installDialog()
+			}
+			if ext.plugin == antigravityPlugin && (ext.confirm == "login" || ext.confirm == "plugin") {
+				ext.confirmView()
+			}
+			if ext.loginFlow == antigravityPlugin {
+				ext.loginPageView()
+			}
+		}
+	})
 }
 
 func (m *modelsView) footer(f *modelForm) {
+	if f.provider == antigravityPlugin {
+		footButton(i18n.T("common.close"), kit.Outline, false).OnClick(live.H(m.close))
+		return
+	}
 	// Made anew as what it shows changes, typing in the form included.
 	live.On(func() string {
 		return fmt.Sprint(f.confirmDel, f.id, f.busy, f.name, f.hint(), f.testing(), f.cantTest(), f.blocked())
@@ -364,7 +381,7 @@ func formRow(label string, control func() ui.Element, extra func()) {
 	})
 }
 
-func (m *modelsView) formView(f *modelForm) {
+func (m *modelsView) formView(f *modelForm, ext *extView) {
 	c := ui.Current()
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	if f.id == 0 {
@@ -388,13 +405,15 @@ func (m *modelsView) formView(f *modelForm) {
 			formRow(i18n.T("settings.models.provider"), func() ui.Element { return m.tiles(f) }, nil)
 		})
 	}
+	if f.provider == antigravityPlugin {
+		f.antigravityView(ext)
+		return
+	}
 	ui.Column().Style(style.Gap(th.Space(3))).Children(func() {
 		formRow(i18n.T("settings.models.name"), func() ui.Element {
 			return kit.Input(live.Sig(&f.name), kit.InputOpts{Placeholder: i18n.T("settings.models.name.ph"), Flat: true}).Element
 		}, nil)
-		if f.cli() {
-			kit.Text(i18n.T("settings.models.antigravity.help"), t.Text.Sm).Style(style.TextColor(t.Muted))
-		} else if f.oauth() {
+		if f.oauth() {
 			m.accountRow(f)
 		} else {
 			urlErr := live.F(func() string { // the error follows the address as it is typed
@@ -431,7 +450,7 @@ func (m *modelsView) formView(f *modelForm) {
 	ui.Column().Style(style.Gap(th.Space(4))).Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(th.Space(3))).Children(func() {
 			caps := i18n.T("settings.models.caps")
-			if !f.cli() && !f.oauth() { // a subscription has no key, and no judge to share it with
+			if core.ModelProviderLogin(f.provider) != "oauth" { // a subscription has no key, and no judge to share it with
 				caps += " · " + i18n.T("settings.models.caps.note")
 			}
 			kit.Text(caps, t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.Grow(1)).Style(style.Shrink(1))
@@ -611,12 +630,42 @@ func (m *modelsView) tiles(f *modelForm) ui.Element {
 				defer live.Bump()
 				m.cancelForm()
 				m.form = newForm(p)
-				if m.form.cli() {
-					m.fetch(m.form)
-				}
 			})
 		}
 	}).Style(style.Direction(style.Horizontal), style.Gap(th.Space(2)))
+}
+
+// The risk notice precedes even a previously authenticated installation.
+// Reuse the directory's native-code consent, login notice and browser host
+// confirmation. Plugin model changes refresh the usage selectors as usual.
+func (f *modelForm) antigravityView(e *extView) {
+	if f.setup == nil {
+		kit.Alert(kit.ToneWarning, i18n.T("settings.models.antigravity.help"), nil)
+		kit.Button(i18n.T("settings.models.antigravity.accept"), kit.ButtonOpts{Variant: kit.Outline}).Style(style.AlignSelf(style.Start)).OnClick(func() {
+			defer live.Bump()
+			f.setup = e
+			if _, ok := e.entry(antigravityPlugin); !ok && e.a.settings.PluginRegistry {
+				e.refreshRegistry()
+			}
+		})
+		return
+	}
+	en, ok := e.entry(antigravityPlugin)
+	for _, p := range e.plugins {
+		if p.Name == antigravityPlugin && p.Native && p.Trust == "listed" {
+			if st, known := e.logins[p.Name]; signsIn(p) && known && st.SignedIn {
+				kit.Text(i18n.Tf("settings.ext.signed_in", st.Account), theme.Of().Text.Sm)
+			}
+			e.pluginRow(p)
+			return
+		}
+	}
+	if !ok {
+		kit.Text(i18n.T("settings.ext.directory.offline"), theme.Of().Text.Sm)
+		kit.Button(i18n.T("settings.ext.directory.update"), kit.ButtonOpts{Variant: kit.Outline}).OnClick(live.H(e.refreshRegistry))
+		return
+	}
+	e.entryAction(en)
 }
 
 // gatewayChips are the usual compatible services, to fill the address (and
@@ -806,8 +855,6 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 		msg = i18n.T("settings.models.no_list")
 	case p.list.state == "ok":
 		msg = i18n.Tf("settings.models.fetched", p.list.n)
-	case p.hint && f.cli():
-		return
 	case p.hint && f.oauth():
 		msg = i18n.T("settings.models.hint.sub")
 	case p.hint:
@@ -821,7 +868,7 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 // refreshButton lists both capabilities' models again: one fetch serves both.
 func (m *modelsView) refreshButton(f *modelForm) {
 	t := theme.Of()
-	if !f.anyCap() || !f.cli() && !f.custom() && !f.anyKey() {
+	if !f.anyCap() || !f.custom() && !f.anyKey() {
 		return
 	}
 	label := i18n.T("settings.models.refresh")

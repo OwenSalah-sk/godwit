@@ -381,3 +381,51 @@ func TestSkillsPageLeavesTheDirectory(t *testing.T) {
 		t.Errorf("Skill fetched the plugin directory %d times", n)
 	}
 }
+
+func TestAntigravitySubscription(t *testing.T) {
+	rs := coretest.NewRegistryServer(t)
+	const name = antigravityPlugin
+	caps := []string{"models", "login"}
+	release := rs.NativeRelease(t, name, "0.1.0", map[string]any{
+		"describe": map[string]any{"name": name, "version": "0.1.0", "abi": 1, "capabilities": caps},
+		"login": map[string]any{
+			"login.status": map[string]any{"signedIn": false, "notice": map[string]any{"default": "Plugin notice"}},
+			"login.start":  map[string]any{"flow": "f1"},
+		},
+		"loginPoll": []any{map[string]any{"state": "open", "url": "https://accounts.example.com/auth"}, map[string]any{"state": "done"}},
+		"models":    map[string]any{"models": []any{}},
+	})
+	release["manifest"] = map[string]any{"name": name, "version": "0.1.0", "native": map[string]any{"abi": 1}, "capabilities": caps}
+	rs.Publish(t, coretest.Registry(regT0, regPlugin(name, release)))
+	h := newHarnessWith(t, []coretest.Option{coretest.WithRegistry(rs.Src)}, func(e *coretest.Env) { e.AddAccount(t, "alice@example.com") })
+	h.until("initial load", func() bool { return h.app.loaded })
+	if err := h.env.Svc.RefreshPluginRegistry(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	p := h.openSettings("models")
+	h.click("添加服务")
+	h.click("Antigravity")
+	h.see("Google 可能暂停账号")
+	h.see("人工查看")
+	h.see("Gemini API Key")
+	if _, ok := h.tt.Find("安装 antigravity"); ok || !p.models.form.blocked() {
+		t.Fatal("installation or save available before consent")
+	}
+	h.click("我已了解风险，继续")
+	h.click("安装 antigravity")
+	h.see("以 Godwit 的全部权限运行")
+	h.click("安装并启用")
+	h.click("登录")
+	h.see("Plugin notice")
+	h.click("仍然登录")
+	h.see("accounts.example.com")
+	h.click("打开")
+	h.called("OpenURL https://accounts.example.com/auth")
+	h.until("login completed", func() bool { h.clock.advance(time.Second); return p.ext.loginFlow == "" })
+	h.click("Grok")
+	h.click("Antigravity")
+	h.see("我已了解风险，继续")
+	if _, ok := h.tt.Find("登录"); ok {
+		t.Fatal("login available before consent on re-entry")
+	}
+}

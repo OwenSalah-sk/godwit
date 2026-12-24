@@ -52,6 +52,7 @@ type modelsView struct {
 // modelForm edits one service (id 0: a new one). A result for a form that
 // has been replaced since leaves the new one alone.
 type modelForm struct {
+	setup                    *extView // only after accepting the risk notice for this form
 	id                       int64
 	title, slug              string // as saved
 	savedKind, savedJudge    string // as saved: where a stored key may go
@@ -122,12 +123,15 @@ type capTest struct {
 // providerURL is each provider's address (the design's PROVIDERS).
 var providerURL = map[string]string{core.ProviderOpenAI: "https://api.openai.com/v1", core.ProviderAnthropic: "https://api.anthropic.com/v1",
 	core.ProviderTypeSafe: "https://api.typesafe.ai/v1", core.ProviderOther: "",
-	core.ProviderAntigravity: core.ModelProviderURL(core.ProviderAntigravity),
-	core.ProviderChatGPT:     core.ModelProviderURL(core.ProviderChatGPT), core.ProviderGrok: core.ModelProviderURL(core.ProviderGrok)}
+	core.ProviderChatGPT: core.ModelProviderURL(core.ProviderChatGPT), core.ProviderGrok: core.ModelProviderURL(core.ProviderGrok)}
+
+// Antigravity is a shortcut to the signed directory plugin (ADR 0033).
+// It never creates a model service or takes credentials.
+const antigravityPlugin = "antigravity"
 
 // providerGroups are the add dialog's tiles by group: subscriptions first, then API keys.
 var providerGroups = [][]string{
-	{core.ProviderChatGPT, core.ProviderGrok, core.ProviderAntigravity},
+	{core.ProviderChatGPT, core.ProviderGrok, antigravityPlugin},
 	{core.ProviderOpenAI, core.ProviderAnthropic, core.ProviderTypeSafe, core.ProviderOther},
 }
 
@@ -146,7 +150,7 @@ func svcProvider(p string) string {
 		return "TypeSafe"
 	case core.ProviderChatGPT:
 		return i18n.T("settings.models.preset.chatgpt")
-	case core.ProviderAntigravity:
+	case antigravityPlugin:
 		return "Antigravity"
 	case core.ProviderGrok:
 		return i18n.T("settings.models.preset.grok")
@@ -156,8 +160,7 @@ func svcProvider(p string) string {
 
 // formats are the generate and judge formats' labels, and their API's name in an error.
 var formats = map[string]struct{ label, api string }{
-	ai.KindAntigravity: {"Antigravity CLI", "agy"},
-	ai.KindResponses:   {"OpenAI Responses", "Responses"}, ai.KindOpenAI: {"Chat Completions", "Chat Completions"}, ai.KindAnthropic: {"Anthropic Messages", "Messages"},
+	ai.KindResponses: {"OpenAI Responses", "Responses"}, ai.KindOpenAI: {"Chat Completions", "Chat Completions"}, ai.KindAnthropic: {"Anthropic Messages", "Messages"},
 	string(ai.FormatDecisions): {"OpenAI Decisions", "Decisions"}, string(ai.FormatSystemOne): {"TypeSafe System One", "System One"},
 }
 
@@ -214,7 +217,6 @@ func (f *modelForm) url() string {
 }
 
 func (f *modelForm) custom() bool { return f.provider == core.ProviderOther }
-func (f *modelForm) cli() bool    { return f.provider == core.ProviderAntigravity }
 func (f *modelForm) oauth() bool  { return core.ModelProviderLogin(f.provider) == "oauth" }
 
 // moved reports whether a saved service now points at another address or
@@ -312,7 +314,7 @@ func (f *modelForm) needKey() bool {
 	if f.oauth() {
 		return f.id == 0 && f.flowID == ""
 	}
-	return f.id == 0 && !f.cli() && !f.custom() && f.key == ""
+	return f.id == 0 && !f.custom() && f.key == ""
 }
 func (f *modelForm) needModel() bool {
 	return f.genOn && len(f.models) == 0 || f.judgeOn && f.judgeModel == ""
@@ -358,7 +360,7 @@ func (f *modelForm) hint() string {
 }
 
 func (f *modelForm) cantTest() bool {
-	return !f.anyCap() || !f.cli() && !f.custom() && !f.anyKey() || f.noURL() || f.testing()
+	return !f.anyCap() || !f.custom() && !f.anyKey() || f.noURL() || f.testing()
 }
 
 // decList is the judge models to offer: the listed ones, else the format's
@@ -585,6 +587,18 @@ func (m *modelsView) cancelFlow(id string) {
 
 func (m *modelsView) cancelForm() {
 	if f := m.form; f != nil {
+		if e := f.setup; e != nil {
+			if e.loginFlow == antigravityPlugin {
+				e.loginCancel()
+			}
+			if e.detail == antigravityPlugin {
+				e.detail, e.detailOpen = "", false
+			}
+			if e.plugin == antigravityPlugin && (e.confirm == "login" || e.confirm == "plugin") {
+				e.confirm, e.open = "", false
+			}
+			f.setup = nil
+		}
 		f.signIn.Stop()
 		if f.flowID != "" {
 			m.cancelFlow(f.flowID)

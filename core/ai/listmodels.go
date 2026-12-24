@@ -47,9 +47,6 @@ func ListModelsNamed(ctx context.Context, c *http.Client, kind, baseURL, apiKey 
 
 // listModelsAt is ListModelsNamed at url, for base.
 func listModelsAt(ctx context.Context, c *http.Client, kind, base, url, apiKey string) ([]Model, error) {
-	if kind == KindAntigravity {
-		return antigravityModels(ctx)
-	}
 	hdr := http.Header{}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
