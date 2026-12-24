@@ -8,9 +8,10 @@ import (
 )
 
 const (
-	KindOpenAI    = "openai"
-	KindResponses = "openai-responses"
-	KindAnthropic = "anthropic"
+	KindAntigravity = "antigravity"
+	KindOpenAI      = "openai"
+	KindResponses   = "openai-responses"
+	KindAnthropic   = "anthropic"
 )
 
 // Why NormalizeBaseURL refused an address.
@@ -45,6 +46,8 @@ func NormalizeBaseURL(raw string) (string, error) {
 // Endpoint is the URL a request will actually hit, for the settings preview.
 func Endpoint(kind, base string) string {
 	switch kind {
+	case KindAntigravity:
+		return base
 	case KindResponses:
 		return base + "/responses"
 	case KindAnthropic:

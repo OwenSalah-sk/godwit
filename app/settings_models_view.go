@@ -392,7 +392,9 @@ func (m *modelsView) formView(f *modelForm) {
 		formRow(i18n.T("settings.models.name"), func() ui.Element {
 			return kit.Input(live.Sig(&f.name), kit.InputOpts{Placeholder: i18n.T("settings.models.name.ph"), Flat: true}).Element
 		}, nil)
-		if f.oauth() {
+		if f.cli() {
+			kit.Text(i18n.T("settings.models.antigravity.help"), t.Text.Sm).Style(style.TextColor(t.Muted))
+		} else if f.oauth() {
 			m.accountRow(f)
 		} else {
 			urlErr := live.F(func() string { // the error follows the address as it is typed
@@ -429,7 +431,7 @@ func (m *modelsView) formView(f *modelForm) {
 	ui.Column().Style(style.Gap(th.Space(4))).Children(func() {
 		ui.Row().Style(style.Align(style.Center), style.Gap(th.Space(3))).Children(func() {
 			caps := i18n.T("settings.models.caps")
-			if core.ModelProviderLogin(f.provider) != "oauth" { // a subscription has no key, and no judge to share it with
+			if !f.cli() && !f.oauth() { // a subscription has no key, and no judge to share it with
 				caps += " · " + i18n.T("settings.models.caps.note")
 			}
 			kit.Text(caps, t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.Grow(1)).Style(style.Shrink(1))
@@ -586,7 +588,7 @@ func (m *modelsView) tiles(f *modelForm) ui.Element {
 	return ui.RadioGroup(func() {
 		for _, p := range providerGroups[m.group] {
 			sub := i18n.T("settings.models.tile." + p)
-			if core.ModelProviderLogin(p) != "oauth" {
+			if m.group != 0 {
 				gen, judge := core.ProviderFormats(p)
 				var caps []string
 				if len(gen) > 0 {
@@ -609,6 +611,9 @@ func (m *modelsView) tiles(f *modelForm) ui.Element {
 				defer live.Bump()
 				m.cancelForm()
 				m.form = newForm(p)
+				if m.form.cli() {
+					m.fetch(m.form)
+				}
 			})
 		}
 	}).Style(style.Direction(style.Horizontal), style.Gap(th.Space(2)))
@@ -801,6 +806,8 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 		msg = i18n.T("settings.models.no_list")
 	case p.list.state == "ok":
 		msg = i18n.Tf("settings.models.fetched", p.list.n)
+	case p.hint && f.cli():
+		return
 	case p.hint && f.oauth():
 		msg = i18n.T("settings.models.hint.sub")
 	case p.hint:
@@ -814,7 +821,7 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 // refreshButton lists both capabilities' models again: one fetch serves both.
 func (m *modelsView) refreshButton(f *modelForm) {
 	t := theme.Of()
-	if !f.anyCap() || !f.custom() && !f.anyKey() {
+	if !f.anyCap() || !f.cli() && !f.custom() && !f.anyKey() {
 		return
 	}
 	label := i18n.T("settings.models.refresh")

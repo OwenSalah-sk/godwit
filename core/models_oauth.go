@@ -101,6 +101,9 @@ func ModelProviderLogin(p string) string {
 
 // ModelProviderURL returns the fixed BaseURL of a subscription model provider, or "".
 func ModelProviderURL(p string) string {
+	if p == ProviderAntigravity {
+		return "https://antigravity.google"
+	}
 	return modelOAuth[p].BaseURL
 }
 

@@ -377,3 +377,20 @@ func TestChatGPTLoginsByAddress(t *testing.T) {
 	assert.Equal(t, 1455, codex.OAuth.RedirectPort)
 	assert.Equal(t, modelOAuth[ProviderGrok].BaseURL, modelLogin(ModelService{Provider: ProviderGrok, BaseURL: "http://127.0.0.1:1/v1"}).BaseURL, "an unknown address falls back to the provider's login")
 }
+
+func TestAntigravityService(t *testing.T) {
+	s := modelSvc(t)
+	in := ModelServiceInput{Name: "Antigravity", Provider: ProviderAntigravity, Kind: ai.KindAntigravity, Models: []string{"gemini-test"}, BaseURL: "https://other.example", APIKey: "secret"}
+	_, err := s.AddModelService(t.Context(), in)
+	require.Error(t, err)
+	in.APIKey = ""
+	in.OAuthFlowID = "other"
+	_, err = s.AddModelService(t.Context(), in)
+	require.Error(t, err)
+	in.OAuthFlowID = ""
+	ms, err := s.AddModelService(t.Context(), in)
+	require.NoError(t, err)
+	assert.False(t, ms.HasKey)
+	assert.Equal(t, "https://antigravity.google", ms.BaseURL)
+	assert.Empty(t, modelServiceHost(ms))
+}

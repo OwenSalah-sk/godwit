@@ -387,7 +387,7 @@ func TestProviderTiles(t *testing.T) {
 	p := h.openSettings("models")
 	h.see("test")
 	h.click("添加服务")
-	h.see("用你已有的 ChatGPT 或 SuperGrok 订阅登录，不需要 API Key。判断会由生成模型兼任。")
+	h.see("用你已有的 ChatGPT、Antigravity 或 SuperGrok 订阅登录，不需要 API Key。判断会由生成模型兼任。")
 	if f := p.models.form; f.provider != core.ProviderChatGPT || h.tt.HasText("Anthropic") {
 		t.Fatalf("the subscription group opens first: form %+v", f)
 	}
@@ -1348,6 +1348,7 @@ func TestModelFormDefaults(t *testing.T) {
 		p, name, url, kind, judge string
 		genOn, judgeOn            bool
 	}{
+		{core.ProviderAntigravity, "Antigravity", "https://antigravity.google", ai.KindAntigravity, "", true, false},
 		{core.ProviderOpenAI, "OpenAI", "https://api.openai.com/v1", ai.KindResponses, "decisions", true, true},
 		{core.ProviderAnthropic, "Anthropic", "https://api.anthropic.com/v1", ai.KindAnthropic, "", true, false},
 		{core.ProviderTypeSafe, "TypeSafe", "https://api.typesafe.ai/v1", "", "systemone", false, true},
@@ -1734,4 +1735,25 @@ func TestModelsLocalFiles(t *testing.T) {
 	h.see("startlux · 正在下载 50%，共 2.0 GB")
 	h.click("取消")
 	h.until("cancelled", func() bool { return cancelled })
+}
+
+func TestAntigravityTile(t *testing.T) {
+	h := withLLM(t)
+	m := h.openSettings("models").models
+	m.checkService = func(context.Context, int64, core.ModelServiceInput) (core.ServiceCheck, error) {
+		return core.ServiceCheck{ListSupported: true, Models: []string{"gemini-test"}}, nil
+	}
+	h.click("添加服务")
+	h.click("Antigravity")
+	h.see("gemini-test")
+	f := m.form
+	if f.needKey() || f.cantTest() || !f.cli() || f.judgeOn {
+		t.Fatalf("CLI form: %+v", f)
+	}
+	if len(f.models) == 0 {
+		h.click("gemini-test")
+	}
+	if f.blocked() {
+		t.Fatal(f.hint())
+	}
 }

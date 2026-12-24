@@ -122,11 +122,12 @@ type capTest struct {
 // providerURL is each provider's address (the design's PROVIDERS).
 var providerURL = map[string]string{core.ProviderOpenAI: "https://api.openai.com/v1", core.ProviderAnthropic: "https://api.anthropic.com/v1",
 	core.ProviderTypeSafe: "https://api.typesafe.ai/v1", core.ProviderOther: "",
-	core.ProviderChatGPT: core.ModelProviderURL(core.ProviderChatGPT), core.ProviderGrok: core.ModelProviderURL(core.ProviderGrok)}
+	core.ProviderAntigravity: core.ModelProviderURL(core.ProviderAntigravity),
+	core.ProviderChatGPT:     core.ModelProviderURL(core.ProviderChatGPT), core.ProviderGrok: core.ModelProviderURL(core.ProviderGrok)}
 
 // providerGroups are the add dialog's tiles by group: subscriptions first, then API keys.
 var providerGroups = [][]string{
-	{core.ProviderChatGPT, core.ProviderGrok},
+	{core.ProviderChatGPT, core.ProviderGrok, core.ProviderAntigravity},
 	{core.ProviderOpenAI, core.ProviderAnthropic, core.ProviderTypeSafe, core.ProviderOther},
 }
 
@@ -145,6 +146,8 @@ func svcProvider(p string) string {
 		return "TypeSafe"
 	case core.ProviderChatGPT:
 		return i18n.T("settings.models.preset.chatgpt")
+	case core.ProviderAntigravity:
+		return "Antigravity"
 	case core.ProviderGrok:
 		return i18n.T("settings.models.preset.grok")
 	}
@@ -153,7 +156,8 @@ func svcProvider(p string) string {
 
 // formats are the generate and judge formats' labels, and their API's name in an error.
 var formats = map[string]struct{ label, api string }{
-	ai.KindResponses: {"OpenAI Responses", "Responses"}, ai.KindOpenAI: {"Chat Completions", "Chat Completions"}, ai.KindAnthropic: {"Anthropic Messages", "Messages"},
+	ai.KindAntigravity: {"Antigravity CLI", "agy"},
+	ai.KindResponses:   {"OpenAI Responses", "Responses"}, ai.KindOpenAI: {"Chat Completions", "Chat Completions"}, ai.KindAnthropic: {"Anthropic Messages", "Messages"},
 	string(ai.FormatDecisions): {"OpenAI Decisions", "Decisions"}, string(ai.FormatSystemOne): {"TypeSafe System One", "System One"},
 }
 
@@ -210,6 +214,7 @@ func (f *modelForm) url() string {
 }
 
 func (f *modelForm) custom() bool { return f.provider == core.ProviderOther }
+func (f *modelForm) cli() bool    { return f.provider == core.ProviderAntigravity }
 func (f *modelForm) oauth() bool  { return core.ModelProviderLogin(f.provider) == "oauth" }
 
 // moved reports whether a saved service now points at another address or
@@ -307,7 +312,7 @@ func (f *modelForm) needKey() bool {
 	if f.oauth() {
 		return f.id == 0 && f.flowID == ""
 	}
-	return f.id == 0 && !f.custom() && f.key == ""
+	return f.id == 0 && !f.cli() && !f.custom() && f.key == ""
 }
 func (f *modelForm) needModel() bool {
 	return f.genOn && len(f.models) == 0 || f.judgeOn && f.judgeModel == ""
@@ -353,7 +358,7 @@ func (f *modelForm) hint() string {
 }
 
 func (f *modelForm) cantTest() bool {
-	return !f.anyCap() || !f.custom() && !f.anyKey() || f.noURL() || f.testing()
+	return !f.anyCap() || !f.cli() && !f.custom() && !f.anyKey() || f.noURL() || f.testing()
 }
 
 // decList is the judge models to offer: the listed ones, else the format's
